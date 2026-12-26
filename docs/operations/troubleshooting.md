@@ -6,7 +6,7 @@ Start with the step where the behavior first differs from what you expected. Kee
 
 | Symptom | What to check first | Details |
 | --- | --- | --- |
-| Windows warns about the installer | It isn't signed, so SmartScreen names an unknown publisher the first time: More info, then Run anyway. A PC whose policy allows only signed programs refuses it. | [Build](build.md#the-installer) |
+| Windows warns about or blocks the installer | The installer is unsigned. If Windows blocks it, leave security protections on and contact support or your IT team, or wait for a signed installer. | [Build](build.md#the-installer) |
 | Delia does not update | Settings begins with the version and says where the update is; click Check for updates. By itself Delia waits while a call is on or the connection is metered. With no Check for updates there, the build has no updater: install the newest version by hand once. | [Updates](../specs/updates.md) |
 | Setup does not finish | Open the setup steps or Settings. Identify the specific OS, permission, download or readiness step that failed. Retry that step when available. | [Setup](../specs/setup.md), [Model downloads](../specs/models.md) |
 | Delia misses a meeting | Check whether detection is on and whether the supported meeting app is using the microphone. Browser and native-app behavior can differ. Try manual Record to separate detection from capture. | [Meeting detection](../specs/detection.md) |
