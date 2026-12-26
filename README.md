@@ -42,10 +42,11 @@ development.
 | **Mac** | macOS 26 or later, with an Apple Silicon chip | [Build it](docs/platforms/mac.md) |
 | **Linux** | x86_64 or ARM64, with glibc 2.39 or newer, or the GNOME 51 Flatpak | [Build it](docs/platforms/linux.md); [package formats and tested configurations](docs/platforms/linux.md#packages-and-compatibility) |
 
-The Windows installer isn't signed yet, so Windows warns about an unknown publisher
-the first time: choose **More info**, then **Run anyway**. It needs no administrator
-rights. After that, Delia looks for a newer version once a day and installs it the
-next time she starts; you can turn that off in Settings.
+The Windows installer is unsigned, so Windows may warn you or block it. If it is
+blocked, leave your security protections on and contact support or your IT team,
+or wait for a signed installer. If Windows allows installation, no administrator
+rights are needed. Once installed, Delia looks for a newer version once a day and
+installs it the next time she starts; you can turn that off in Settings.
 
 ## What you can do
 
