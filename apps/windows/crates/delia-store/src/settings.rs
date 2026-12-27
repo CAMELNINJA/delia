@@ -28,6 +28,8 @@ pub struct Settings {
     pub record_shortcut: Shortcut,
     /// Recording R40: the floating pill shows.
     pub show_pill: bool,
+    /// Recording R40: on Windows, show temporary call offers when the usual pill is hidden.
+    pub show_pill_for_calls: bool,
     /// Detection R6: a meeting app on the microphone is offered.
     pub detect_meetings: bool,
     /// Detection R6: a meeting app's offer records with no question, while detection is on.
@@ -95,12 +97,39 @@ pub struct Settings {
     pub unreadable: bool,
 }
 
+/// The Windows pill's presentation choice. It never controls detection or recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PillMode {
+    Always,
+    Calls,
+    Hidden,
+}
+
+impl Settings {
+    pub fn pill_mode(&self) -> PillMode {
+        if self.show_pill {
+            PillMode::Always
+        } else if self.show_pill_for_calls {
+            PillMode::Calls
+        } else {
+            PillMode::Hidden
+        }
+    }
+
+    pub fn set_pill_mode(&mut self, mode: PillMode) {
+        self.show_pill = mode == PillMode::Always;
+        self.show_pill_for_calls = mode == PillMode::Calls;
+    }
+}
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
             launch_at_login_registered: false,
             record_shortcut: default_record_shortcut(),
             show_pill: true,
+            show_pill_for_calls: false,
             detect_meetings: true,
             record_meetings: false,
             summary_engine: None,
@@ -210,6 +239,9 @@ struct File {
     /// Missing in a file written before the field: shown.
     #[serde(default = "shown")]
     show_pill: bool,
+    /// Missing (including an explicitly hidden legacy pill) or malformed: no transient offers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    show_pill_for_calls: Option<serde_json::Value>,
     /// Missing in a file written before the field: on.
     #[serde(default = "shown")]
     detect_meetings: bool,
@@ -372,6 +404,10 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             launch_at_login_registered: file.launch_at_login_registered,
             record_shortcut,
             show_pill: file.show_pill,
+            show_pill_for_calls: file
+                .show_pill_for_calls
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             detect_meetings: file.detect_meetings,
             record_meetings: file.record_meetings,
             summary_engine: file.summary_engine,
@@ -467,6 +503,7 @@ pub fn save_settings(dir: &DataDir, settings: &Settings) -> std::io::Result<()> 
         launch_at_login_registered: settings.launch_at_login_registered,
         record_shortcut: Some(settings.record_shortcut.text().into()),
         show_pill: settings.show_pill,
+        show_pill_for_calls: settings.show_pill_for_calls.then(|| true.into()),
         detect_meetings: settings.detect_meetings,
         record_meetings: settings.record_meetings,
         summary_engine: settings.summary_engine.clone(),
@@ -526,7 +563,7 @@ fn reads_on(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        AutoChoice, ChosenMicrophone, Settings, default_record_shortcut, load_settings,
+        AutoChoice, ChosenMicrophone, PillMode, Settings, default_record_shortcut, load_settings,
         mcp_server_on, save_settings, saved_language,
     };
     use crate::DataDir;
@@ -539,6 +576,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         DataDir::at(root).unwrap()
+    }
+
+    // spec: recording R40
+    #[test]
+    fn pill_modes_preserve_legacy_off_and_round_trip_without_recording_changes() {
+        let dir = dir("pill-modes");
+        let path = dir.root().join("settings.json");
+        std::fs::write(&path, r#"{"version":1,"showPill":false,"mcpServer":false,"detectMeetings":false,"recordMeetings":true}"#).unwrap();
+        let mut saved = load_settings(&dir);
+        assert_eq!(saved.pill_mode(), PillMode::Hidden);
+        for mode in [
+            PillMode::Calls,
+            PillMode::Always,
+            PillMode::Hidden,
+            PillMode::Calls,
+        ] {
+            saved.set_pill_mode(mode);
+            save_settings(&dir, &saved).unwrap();
+            let again = load_settings(&dir);
+            assert_eq!(again.pill_mode(), mode);
+            assert!(!again.detect_meetings);
+            assert!(again.record_meetings);
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"showPillForCalls\": true"));
+        std::fs::write(
+            &path,
+            r#"{"version":1,"showPill":false,"showPillForCalls":"wrong","mcpServer":false}"#,
+        )
+        .unwrap();
+        assert_eq!(load_settings(&dir).pill_mode(), PillMode::Hidden);
+        let _ = std::fs::remove_dir_all(PathBuf::from(dir.root()));
     }
 
     // spec: recording R28
@@ -787,6 +856,7 @@ mod tests {
                 launch_at_login_registered: true,
                 record_shortcut: Shortcut::parse("Ctrl+Shift+F5").unwrap(),
                 show_pill: false,
+                show_pill_for_calls: false,
                 detect_meetings: false,
                 record_meetings: true,
                 summary_engine: None,
@@ -914,6 +984,7 @@ mod tests {
                     launch_at_login_registered: true,
                     record_shortcut: default_record_shortcut(),
                     show_pill: true,
+                    show_pill_for_calls: false,
                     detect_meetings: true,
                     record_meetings: false,
                     summary_engine: None,

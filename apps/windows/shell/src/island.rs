@@ -14,12 +14,12 @@ use delia_core::markdown::clock;
 use delia_core::mascot::{self, ArtSet, Eye, MascotArt, PathCommand, Pose};
 use delia_core::note::{CaptureWarning, NoteStatus, SourceKind};
 use delia_notes::RecorderStatus;
-use delia_store::settings::save_settings;
+use delia_store::settings::{PillMode, save_settings};
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{
     COLORREF, ERROR_CLASS_ALREADY_EXISTS, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
     WPARAM,
@@ -95,7 +95,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindowVisible, KillTimer,
     LoadCursorW, MA_NOACTIVATE, NONCLIENTMETRICSW, OBJID_WINDOW, PostMessageW, RegisterClassExW,
     SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SIZE_MINIMIZED, SPI_GETCLIENTAREAANIMATION,
-    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_SHOWNOACTIVATE, SWP_HIDEWINDOW,
+    SPI_GETHIGHCONTRAST, SPI_GETNONCLIENTMETRICS, SW_HIDE, SW_SHOWNOACTIVATE, SWP_HIDEWINDOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowDisplayAffinity, SetWindowLongPtrW,
     SetWindowPos, SetWindowTextW, ShowWindow, SystemParametersInfoW, ULW_ALPHA,
@@ -1938,6 +1938,9 @@ trait Surface {
     fn ready(&mut self, id: &str);
     /// An offer to record (detection R4, calendar R12), or a meeting app's taken away.
     fn prompt(&mut self, offer: Option<&Offer>);
+    fn closing(&self) -> bool {
+        false
+    }
 }
 
 /// What the pill offers to record: a meeting app on the microphone (detection R4) or a calendar event about to start
@@ -1974,75 +1977,94 @@ impl Offer {
     }
 }
 
-/// The pill, on the main thread: its window while `showPill` is on, and the recorder's newest report.
+/// The pill on the main thread. Calls mode owns a surface only for a temporary offer.
 struct Island<S> {
     surface: Option<S>,
     model: Option<Model>,
-    on: bool,
+    mode: PillMode,
 }
 
 impl<S: Surface> Island<S> {
-    /// A recorder report: the window shows it; with the switch on and no window, as when it could not be made, the
-    /// window is made now.
+    /// In Calls/Hidden, recording is indicated by the tray, never by a lasting pill.
     fn report(&mut self, model: Option<Model>, open: impl FnOnce(Option<&Model>) -> Option<S>) {
         self.model = model;
+        if self.mode != PillMode::Always {
+            if self.model.is_some() {
+                self.surface = None;
+            }
+            return;
+        }
         match &mut self.surface {
             Some(surface) => surface.update(self.model.as_ref()),
-            None if self.on => self.surface = open(self.model.as_ref()),
-            None => {}
+            None => self.surface = open(self.model.as_ref()),
         }
     }
 
-    /// A note's run ended ready: the window shows notes ready, unless a recording shows; with no window, nothing.
+    /// Notes ready stays on the normal pill only; the separate notification is unchanged.
     fn ready(&mut self, id: &str) {
-        if self.model.is_none()
+        if self.mode == PillMode::Always
+            && self.model.is_none()
             && let Some(surface) = &mut self.surface
         {
             surface.ready(id);
         }
     }
 
-    /// An offer, or a meeting app's end: the window shows it or takes it away; with no window, nothing.
-    fn prompt(&mut self, offer: Option<&Offer>) {
-        if let Some(surface) = &mut self.surface {
-            surface.prompt(offer);
+    /// New detector/calendar offers in Calls mode open directly into a temporary prompt.
+    /// The detector/calendar own episode deduplication; a visibility change never replays an old offer.
+    fn prompt(&mut self, offer: Option<&Offer>, open: impl FnOnce(&Offer) -> Option<S>) {
+        if self.mode == PillMode::Always {
+            if let Some(surface) = &mut self.surface {
+                surface.prompt(offer);
+            }
+            return;
+        }
+        if self.mode != PillMode::Calls || self.model.is_some() {
+            return;
+        }
+        if self.surface.as_ref().is_some_and(Surface::closing) {
+            self.surface = None;
+        }
+        match (&mut self.surface, offer) {
+            (Some(surface), next) => surface.prompt(next),
+            (None, Some(next @ (Offer::Meeting(_) | Offer::Event { .. }))) => {
+                self.surface = open(next);
+            }
+            _ => {}
         }
     }
 
-    /// The Settings switch, the launch and Quit: on makes the window at once, off releases it at once.
-    fn switch(&mut self, on: bool, open: impl FnOnce(Option<&Model>) -> Option<S>) {
-        self.on = on;
-        if !on {
+    /// Switching mode clears the current presentation; it does not change detection or recording.
+    fn switch(&mut self, mode: PillMode, open: impl FnOnce(Option<&Model>) -> Option<S>) {
+        if self.mode != mode {
             self.surface = None;
-        } else if self.surface.is_none() {
+        }
+        self.mode = mode;
+        if mode == PillMode::Always && self.surface.is_none() {
             self.surface = open(self.model.as_ref());
         }
     }
 }
 
-/// What the main thread has not taken yet: the newest recorder report (`Some(None)` is a report at rest) and the
-/// newest switch.
+/// What the main thread has not taken yet: newest recorder report and presentation choice.
 #[derive(Default)]
 struct Pending {
     report: Option<Option<Model>>,
-    on: Option<bool>,
-    /// A note whose run ended ready.
+    mode: Option<PillMode>,
     ready: Option<String>,
-    /// An offer to record, `Some(None)` to take a meeting app's away.
     prompt: Option<Option<Offer>>,
 }
 
 static PENDING: Mutex<Pending> = Mutex::new(Pending {
     report: None,
-    on: None,
+    mode: None,
     ready: None,
     prompt: None,
 });
 
 thread_local! {
-    /// The pill, on the main thread, which owns its window and runs its messages.
     static ISLAND: RefCell<Island<Window>> = const {
-        RefCell::new(Island { surface: None, model: None, on: false })
+        RefCell::new(Island { surface: None, model: None, mode: PillMode::Hidden })
     };
 }
 
@@ -2051,30 +2073,39 @@ fn follow(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         ISLAND.with(|island| {
-            // A draw already running on this thread takes the newest in its own loop.
             let Ok(mut island) = island.try_borrow_mut() else {
                 return;
             };
             loop {
                 let pending = std::mem::take(&mut *PENDING.lock().unwrap());
                 if pending.report.is_none()
-                    && pending.on.is_none()
+                    && pending.mode.is_none()
                     && pending.ready.is_none()
                     && pending.prompt.is_none()
                 {
                     break;
                 }
-                if let Some(on) = pending.on {
-                    island.switch(on, |model| Window::open(&handle, model));
+                if let Some(mode) = pending.mode {
+                    island.switch(mode, |model| Window::open(&handle, model, None));
                 }
                 if let Some(model) = pending.report {
-                    island.report(model, |model| Window::open(&handle, model));
+                    island.report(model, |model| Window::open(&handle, model, None));
                 }
                 if let Some(id) = pending.ready {
                     island.ready(&id);
                 }
                 if let Some(offer) = pending.prompt {
-                    island.prompt(offer.as_ref());
+                    if island.mode != PillMode::Always
+                        && matches!(&offer, Some(Offer::Stopped { .. }))
+                    {
+                        if let Some(offer) = offer {
+                            notify(&handle, offer);
+                        }
+                    } else {
+                        island.prompt(offer.as_ref(), |offer| {
+                            Window::open(&handle, None, Some(offer))
+                        });
+                    }
                 }
             }
         });
@@ -2260,39 +2291,79 @@ fn prompt_card(offer: &Offer) -> Card {
     }
 }
 
-/// The launch: the pill shows when `showPill` is on.
+/// Launch takes the saved presentation choice; no earlier offer is replayed.
 pub(crate) fn start(app: &AppHandle) {
-    let on = app.state::<NotesState>().settings.lock().unwrap().show_pill;
-    PENDING.lock().unwrap().on = Some(on);
+    let mode = app
+        .state::<NotesState>()
+        .settings
+        .lock()
+        .unwrap()
+        .pill_mode();
+    PENDING.lock().unwrap().mode = Some(mode);
     follow(app);
 }
 
-/// Quit: the window goes with everything it holds. On the main thread, as Tauri's exit event runs.
 pub(crate) fn quit() {
     ISLAND.with(|island| {
         if let Ok(mut island) = island.try_borrow_mut() {
-            island.switch(false, |_| None);
+            island.switch(PillMode::Hidden, |_| None);
         }
     });
 }
 
-/// Whether the pill shows, `showPill` in `settings.json`.
+/// Legacy Settings bridge: off still means hidden, preserving earlier explicit choices.
 #[tauri::command(async)]
 pub fn pill_get(state: tauri::State<NotesState>) -> bool {
     state.settings.lock().unwrap().show_pill
 }
 
-/// The Settings switch: saved first and only then taken, so a choice that cannot be saved changes nothing (R28); then
-/// the pill is made or released at once.
 #[tauri::command(async)]
-pub fn pill_set(app: AppHandle, state: tauri::State<NotesState>, on: bool) -> Result<(), String> {
+pub fn pill_set(app: AppHandle, on: bool) -> Result<(), String> {
+    set_mode(
+        &app,
+        if on {
+            PillMode::Always
+        } else {
+            PillMode::Hidden
+        },
+    )
+}
+
+#[tauri::command(async)]
+pub fn pill_mode_get(state: tauri::State<NotesState>) -> PillMode {
+    state.settings.lock().unwrap().pill_mode()
+}
+
+#[tauri::command(async)]
+pub fn pill_mode_set(app: AppHandle, mode: PillMode) -> Result<(), String> {
+    set_mode(&app, mode)
+}
+
+/// Save the presentation only, before taking it. A failed save leaves tray and pill unchanged.
+pub(crate) fn set_mode(app: &AppHandle, mode: PillMode) -> Result<(), String> {
+    let state = app.state::<NotesState>();
     let mut settings = state.settings.lock().unwrap();
+    if settings.pill_mode() == mode {
+        return Ok(());
+    }
     let mut changed = settings.clone();
-    changed.show_pill = on;
+    changed.set_pill_mode(mode);
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
-    PENDING.lock().unwrap().on = Some(on);
-    follow(&app);
+    let displaced = {
+        let mut pending = PENDING.lock().unwrap();
+        pending.mode = Some(mode);
+        // An explicit mode change dismisses an already queued offer; no old offer is replayed.
+        pending.prompt.take().flatten()
+    };
+    drop(settings);
+    if let Some(displaced) = displaced {
+        // A displaced stop notice still uses the existing notification fallback.
+        notify(app, displaced);
+    }
+    follow(app);
+    tray::retell(app);
+    let _ = app.emit("pill-mode-changed", ());
     Ok(())
 }
 
@@ -2308,13 +2379,51 @@ const LEVEL: usize = 4;
 /// Notes ready's end, `readyHideMs` after it showed.
 const READY: usize = 5;
 /// The prompt's one-shot timer of `promptSeconds` (detection R4).
-const PROMPT: usize = 6;
+// Timer IDs and prompt action credentials share a process-unique generation (never reused).
+// Values below 100 are reserved for the other window timers.
+fn next_prompt_token() -> Option<usize> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(100);
+    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        value
+            .checked_add(1)
+            .filter(|next| *next <= isize::MAX as usize)
+    })
+    .ok()
+}
+
+fn current_prompt_token(prompt: &Option<(Offer, bool)>, generation: usize) -> usize {
+    if prompt.is_some() { generation } else { 0 }
+}
+
+fn prompt_action_matches(current: usize, drawn: usize, action: usize) -> bool {
+    current == drawn && drawn == action
+}
+
+fn prompt_timer_matches(current: usize, timer: usize) -> bool {
+    timer != 0 && current == timer
+}
+
+/// Consume only the exact offer the action was issued for.
+fn take_current_offer(
+    prompt: &mut Option<(Offer, bool)>,
+    generation: usize,
+    drawn: usize,
+    action: usize,
+) -> Option<(Offer, bool)> {
+    if !prompt_action_matches(current_prompt_token(prompt, generation), drawn, action) {
+        return None;
+    }
+    prompt.take()
+}
 /// The message Explorer sends the pill as an appbar, for a full-screen app on its monitor.
 const APPBAR: u32 = WM_APP + 1;
 /// The pill's own message that runs a button's command, its index in `Command::ALL` in `wParam`.
 const RUN: u32 = WM_APP + 2;
 /// Posted after a forced minimize, to show the pill again above every window.
 const RAISE: u32 = WM_APP + 3;
+/// Release a finished transient prompt after its window callback returns.
+const REAP: u32 = WM_APP + 4;
 
 /// What the window holds, behind its `GWLP_USERDATA` from `create` until `WM_NCDESTROY`.
 struct State {
@@ -2326,12 +2435,16 @@ struct State {
     expanded: bool,
     hot: Option<Command>,
     pressed: Option<Command>,
+    pressed_token: usize,
+    prompt_token: usize,
+    layout_token: usize,
     /// `TrackMouseEvent` will send `WM_MOUSELEAVE`.
     tracking: bool,
     /// The close grace's timer runs.
     grace: bool,
     /// Delia destroys the window: its own hide goes through.
     leaving: bool,
+    transient: bool,
     contrast: bool,
     work: RECT,
     dpi: u32,
@@ -2378,6 +2491,10 @@ struct State {
 }
 
 impl State {
+    fn current_token(&self) -> usize {
+        current_prompt_token(&self.prompt, self.prompt_token)
+    }
+
     fn open(&self) -> bool {
         self.hovered || self.expanded
     }
@@ -2401,7 +2518,9 @@ impl State {
             look,
             model: self.model.clone(),
             hot: self.hot,
-            pressed: self.pressed,
+            pressed: self
+                .pressed
+                .filter(|_| self.pressed_token == self.current_token()),
             contrast: self.contrast,
             work: self.work,
             dpi: self.dpi,
@@ -2496,8 +2615,8 @@ impl Drop for Window {
 
 impl Window {
     /// The pill for the recorder's newest report; `None`, logged, when Windows refuses it.
-    fn open(app: &AppHandle, model: Option<&Model>) -> Option<Window> {
-        Window::create(app, model)
+    fn open(app: &AppHandle, model: Option<&Model>, offer: Option<&Offer>) -> Option<Window> {
+        Window::create(app, model, offer)
             .inspect_err(|e| {
                 log(
                     "could not show the pill",
@@ -2507,21 +2626,35 @@ impl Window {
             .ok()
     }
 
-    fn create(app: &AppHandle, model: Option<&Model>) -> windows::core::Result<Window> {
+    fn create(
+        app: &AppHandle,
+        model: Option<&Model>,
+        offer: Option<&Offer>,
+    ) -> windows::core::Result<Window> {
         // SAFETY: no module name asks for this program's own module.
         let instance: HINSTANCE = unsafe { GetModuleHandleW(None)? }.into();
         let (work, dpi) = primary_work_area()?;
         // UI Automation calls the provider through COM on this thread's apartment (`ProviderOptions_UseComThreading`),
         // so the main thread is a single-threaded one, as tao and WebView2 make it too. Already so is S_FALSE, kept
         // for the process's life, as tao keeps its own.
-        // SAFETY: a plain call on this thread.
-        let apartment = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        // Temporary call offers can create many windows; keep one COM initialization per owning thread.
+        thread_local! {
+            static APARTMENT: std::cell::OnceCell<windows::core::HRESULT> = const { std::cell::OnceCell::new() };
+        }
+        // SAFETY: a plain call on this thread, retained for the thread's lifetime as before.
+        let apartment = APARTMENT.with(|value| {
+            *value.get_or_init(|| unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) })
+        });
         if apartment.is_err() {
             log(
                 "the pill's buttons are not reachable by screen readers: no single-threaded apartment",
                 &[("hresult", &(apartment.0 as u32))],
             );
         }
+        let token = match offer {
+            Some(_) => next_prompt_token().ok_or_else(windows::core::Error::empty)?,
+            None => 0,
+        };
         let hwnd = make_window(instance, &name(model))?;
         // From here on, an error destroys the window.
         let window = Window { hwnd };
@@ -2532,9 +2665,13 @@ impl Window {
             expanded: false,
             hot: None,
             pressed: None,
+            pressed_token: 0,
+            prompt_token: token,
+            layout_token: 0,
             tracking: false,
             grace: false,
             leaving: false,
+            transient: offer.is_some(),
             contrast: contrast_is_on(),
             work,
             dpi,
@@ -2559,7 +2696,7 @@ impl Window {
             description: String::new(),
             shows_more: false,
             held: Vec::new(),
-            prompt: None,
+            prompt: offer.map(|value| (value.clone(), false)),
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |since| since.as_nanos() as u64),
@@ -2608,6 +2745,12 @@ impl Window {
             }
         }
         PILL.with(|pill| pill.set(Some(hwnd.0 as isize)));
+        if let Some(offer) = offer {
+            // SAFETY: a timer of this live window, on its owning thread.
+            if unsafe { SetTimer(Some(hwnd), token, offer.shown_ms(), None) } == 0 {
+                return Err(windows::core::Error::from_win32());
+            }
+        }
         redraw(hwnd);
         Ok(window)
     }
@@ -2626,7 +2769,7 @@ impl Surface for Window {
                     if state.prompt.take().is_some() {
                         // SAFETY: a timer of this live window, on its thread.
                         unsafe {
-                            let _ = KillTimer(Some(self.hwnd), PROMPT);
+                            let _ = KillTimer(Some(self.hwnd), state.prompt_token);
                         }
                     }
                 }
@@ -2639,6 +2782,12 @@ impl Surface for Window {
 
     fn prompt(&mut self, offer: Option<&Offer>) {
         self.show_prompt(offer);
+    }
+
+    fn closing(&self) -> bool {
+        state_of(self.hwnd)
+            .and_then(|cell| cell.try_borrow().ok())
+            .is_none_or(|state| state.leaving)
     }
 
     fn ready(&mut self, id: &str) {
@@ -2666,6 +2815,9 @@ impl Window {
         };
         let shown_ms = match state.try_borrow_mut() {
             Ok(mut state) => {
+                if state.transient && state.prompt.as_ref().map(|(shown, _)| shown) == offer {
+                    return;
+                }
                 if keeps(state.prompt.as_ref().map(|(shown, _)| shown), offer) {
                     let app = state.app.clone();
                     drop(state);
@@ -2674,17 +2826,31 @@ impl Window {
                     }
                     return;
                 }
-                state.prompt = offer.map(|offer| (offer.clone(), false));
-                offer.map(Offer::shown_ms)
+                let old = state.current_token();
+                // Cancel this exact previous timer before installing a new generation.
+                if old != 0 {
+                    unsafe {
+                        let _ = KillTimer(Some(self.hwnd), old);
+                    }
+                }
+                let fresh = offer.and_then(|offer| next_prompt_token().map(|token| (offer, token)));
+                if old != 0 || fresh.is_some() {
+                    state.pressed = None;
+                }
+                state.prompt = fresh.map(|(offer, _)| (offer.clone(), false));
+                state.prompt_token = fresh.map_or(0, |(_, token)| token);
+                fresh.map(|(offer, token)| (token, offer.shown_ms()))
             }
             Err(_) => return,
         };
         // SAFETY: a timer of this live window, on its thread; a later prompt starts it again.
         unsafe {
-            if let Some(ms) = shown_ms {
-                SetTimer(Some(self.hwnd), PROMPT, ms, None);
-            } else {
-                let _ = KillTimer(Some(self.hwnd), PROMPT);
+            if let Some((token, ms)) = shown_ms
+                && SetTimer(Some(self.hwnd), token, ms, None) == 0
+                && let Ok(mut state) = state.try_borrow_mut()
+                && state.current_token() == token
+            {
+                state.prompt = None;
             }
         }
         redraw(self.hwnd);
@@ -2714,20 +2880,27 @@ fn keeps(shown: Option<&Offer>, offer: Option<&Offer>) -> bool {
 }
 
 /// The prompt's time is up: it goes, or, with the pointer over the pill or UI Automation's Expand, once they leave.
-fn prompt_ended(hwnd: HWND) {
-    // SAFETY: a timer of this live window, on its thread.
+fn prompt_ended(hwnd: HWND, token: usize) {
+    let Some(cell) = state_of(hwnd) else {
+        return;
+    };
+    let Ok(mut state) = cell.try_borrow_mut() else {
+        return;
+    };
+    // A stale queued WM_TIMER for the former prompt cannot expire the current one.
+    if !prompt_timer_matches(state.current_token(), token) {
+        return;
+    }
+    // SAFETY: the active generation belongs to this live window.
     unsafe {
-        let _ = KillTimer(Some(hwnd), PROMPT);
+        let _ = KillTimer(Some(hwnd), token);
     }
-    if let Some(cell) = state_of(hwnd)
-        && let Ok(mut state) = cell.try_borrow_mut()
-    {
-        let open = state.open();
-        match &mut state.prompt {
-            Some((_, due)) if open => *due = true,
-            _ => state.prompt = None,
-        }
+    let open = state.open();
+    match &mut state.prompt {
+        Some((_, due)) if open => *due = true,
+        _ => state.prompt = None,
     }
+    drop(state);
     redraw(hwnd);
 }
 
@@ -2844,6 +3017,17 @@ fn redraw(hwnd: HWND) {
         return;
     };
     if let Ok(mut state) = cell.try_borrow_mut() {
+        if state.transient && state.prompt.is_none() {
+            state.leaving = true;
+            drop(state);
+            // No rest drawing and no activation. Release this exact window outside its callback.
+            // SAFETY: this is the live, owning-thread HWND, and leaving permits the explicit hide.
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                let _ = PostMessageW(Some(hwnd), REAP, WPARAM(0), LPARAM(0));
+            }
+            return;
+        }
         state.step_spring();
         state.read_line();
     }
@@ -2956,9 +3140,9 @@ fn level_tick(hwnd: HWND) {
 
 /// Draws the pill as its state says and shows it.
 fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
-    let Ok((scene, kept)) = cell
+    let Ok((scene, kept, token)) = cell
         .try_borrow()
-        .map(|state| (state.scene(), state.factory.clone()))
+        .map(|state| (state.scene(), state.factory.clone(), state.current_token()))
     else {
         return;
     };
@@ -3033,7 +3217,8 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
     let Ok(mut state) = cell.try_borrow_mut() else {
         return;
     };
-    let children = state.layout.as_ref().map(buttons) != Some(buttons(&layout));
+    let children =
+        state.layout_token != token || state.layout.as_ref().map(buttons) != Some(buttons(&layout));
     // Expanded: more than the bar, and while recording, the card.
     let expanded = match scene.look {
         Look::Rest => false,
@@ -3054,6 +3239,7 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
         .collect();
     let enabled = enabled_changes(&std::mem::replace(&mut state.held, holds.clone()), &holds);
     state.layout = Some(layout);
+    state.layout_token = token;
     state.check_drawn = scene.look == Look::Ready && scene.ready.1;
     // Kept while the pill draws often, the recording too, card or not.
     state.factory = (scene.look != Look::Rest).then_some(factory);
@@ -3173,9 +3359,16 @@ fn point(lparam: LPARAM) -> (f32, f32) {
 /// Runs a button's command as the tray menu runs it (R36, R37), once the message or call in progress has returned:
 /// it posts the pill `RUN`. Open makes the main window, which runs messages while WebView2 starts, and UI Automation's
 /// Invoke must return at once.
-fn run(hwnd: HWND, command: Command) {
+fn run(hwnd: HWND, command: Command, token: usize) {
     // SAFETY: a plain post to this thread's own window.
-    if let Err(e) = unsafe { PostMessageW(Some(hwnd), RUN, WPARAM(index(command)), LPARAM(0)) } {
+    if let Err(e) = unsafe {
+        PostMessageW(
+            Some(hwnd),
+            RUN,
+            WPARAM(index(command)),
+            LPARAM(token as isize),
+        )
+    } {
         log(
             "could not run the pill's command",
             &[("hresult", &(e.code().0 as u32))],
@@ -3284,7 +3477,15 @@ fn pressed(hwnd: HWND, x: f32, y: f32) {
     else {
         return;
     };
+    if !prompt_action_matches(
+        state.current_token(),
+        state.layout_token,
+        state.layout_token,
+    ) {
+        return;
+    }
     state.pressed = Some(command);
+    state.pressed_token = state.layout_token;
     drop(state);
     // SAFETY: the window is alive on this thread. Capture never activates it.
     unsafe { SetCapture(hwnd) };
@@ -3300,15 +3501,17 @@ fn released(hwnd: HWND, x: f32, y: f32) {
         return;
     };
     let pressed = state.pressed.take();
+    let token = state.pressed_token;
     let over = state.layout.as_ref().and_then(|layout| hit(layout, x, y));
+    let same = prompt_action_matches(state.current_token(), state.layout_token, token);
     drop(state);
     // SAFETY: plain call on this thread; WM_CAPTURECHANGED finds nothing pressed any more.
     unsafe {
         let _ = ReleaseCapture();
     }
     if let Some(command) = pressed {
-        if over == Some(command) {
-            run(hwnd, command);
+        if same && over == Some(command) {
+            run(hwnd, command, token);
         }
         redraw(hwnd);
     }
@@ -3327,6 +3530,12 @@ fn capture_lost(hwnd: HWND) {
 /// R40: the pill goes back above every other window, without activation, restored if another program minimized it;
 /// at a window coming to the front, a full-screen app opening or a minimize, never on a timer.
 fn raise(hwnd: HWND) {
+    if state_of(hwnd)
+        .and_then(|cell| cell.try_borrow().ok())
+        .is_some_and(|state| state.leaving)
+    {
+        return;
+    }
     // SAFETY: the window is alive on this thread.
     unsafe {
         if IsIconic(hwnd).as_bool() {
@@ -3467,13 +3676,14 @@ fn root(hwnd: HWND) -> Option<IRawElementProviderSimple> {
 
 /// The window goes: the timer, the appbar and the UI Automation provider with it.
 fn destroyed(hwnd: HWND) {
-    let (registered, root, hooks) = state_of(hwnd)
+    let (registered, root, hooks, prompt_timer) = state_of(hwnd)
         .and_then(|cell| cell.try_borrow_mut().ok())
-        .map_or((false, None, Vec::new()), |mut state| {
+        .map_or((false, None, Vec::new(), 0), |mut state| {
             (
                 std::mem::take(&mut state.appbar),
                 state.root.take(),
                 std::mem::take(&mut state.hooks),
+                state.prompt_token,
             )
         });
     PILL.with(|pill| {
@@ -3483,8 +3693,10 @@ fn destroyed(hwnd: HWND) {
     });
     // SAFETY: the window is alive until WM_NCDESTROY, on this thread; the appbar data names it.
     unsafe {
-        for timer in [GRACE, FRAME, BLINK, LEVEL, READY] {
-            let _ = KillTimer(Some(hwnd), timer);
+        for timer in [GRACE, FRAME, BLINK, LEVEL, READY, prompt_timer] {
+            if timer != 0 {
+                let _ = KillTimer(Some(hwnd), timer);
+            }
         }
         if registered {
             let mut bar = appbar(hwnd);
@@ -3544,8 +3756,8 @@ unsafe extern "system" fn window_proc(
             level_tick(hwnd);
             return LRESULT(0);
         }
-        WM_TIMER if wparam.0 == PROMPT => {
-            prompt_ended(hwnd);
+        WM_TIMER if wparam.0 >= 100 => {
+            prompt_ended(hwnd, wparam.0);
             return LRESULT(0);
         }
         WM_TIMER if wparam.0 == READY => {
@@ -3599,14 +3811,39 @@ unsafe extern "system" fn window_proc(
             raise(hwnd);
             return LRESULT(0);
         }
+        REAP => {
+            ISLAND.with(|cell| {
+                if let Ok(mut island) = cell.try_borrow_mut() {
+                    if island
+                        .surface
+                        .as_ref()
+                        .is_some_and(|window| window.hwnd == hwnd && window.closing())
+                    {
+                        island.surface = None;
+                    }
+                } else {
+                    // SAFETY: defer to the next message, outside the current Island update.
+                    unsafe {
+                        let _ = PostMessageW(Some(hwnd), REAP, WPARAM(0), LPARAM(0));
+                    }
+                }
+            });
+            return LRESULT(0);
+        }
         RUN => {
             // R40: a button the recording holds does nothing, also when its click came before the hold.
             let app = state_of(hwnd)
                 .and_then(|cell| cell.try_borrow().ok())
                 .filter(|state| {
-                    Command::ALL
-                        .get(wparam.0)
-                        .is_some_and(|&command| !held(state.model.as_ref(), command))
+                    !state.leaving
+                        && prompt_action_matches(
+                            state.current_token(),
+                            state.layout_token,
+                            lparam.0 as usize,
+                        )
+                        && Command::ALL
+                            .get(wparam.0)
+                            .is_some_and(|&command| !held(state.model.as_ref(), command))
                 })
                 .map(|state| state.app.clone());
             if let (Some(app), Some(&command)) = (app, Command::ALL.get(wparam.0)) {
@@ -3621,10 +3858,19 @@ unsafe extern "system" fn window_proc(
                 if heads_up || matches!(command, Command::RecordMeeting | Command::NotNow) {
                     let offer = state_of(hwnd)
                         .and_then(|cell| cell.try_borrow_mut().ok())
-                        .and_then(|mut state| state.prompt.take());
+                        .and_then(|mut state| {
+                            let generation = state.prompt_token;
+                            let drawn = state.layout_token;
+                            take_current_offer(
+                                &mut state.prompt,
+                                generation,
+                                drawn,
+                                lparam.0 as usize,
+                            )
+                        });
                     // SAFETY: a timer of this live window, on its thread.
                     unsafe {
-                        let _ = KillTimer(Some(hwnd), PROMPT);
+                        let _ = KillTimer(Some(hwnd), lparam.0 as usize);
                     }
                     match (command, offer) {
                         (Command::RecordMeeting, Some((Offer::Meeting(meeting), _))) => {
@@ -3655,7 +3901,7 @@ unsafe extern "system" fn window_proc(
                 if let Some(note) = stopped {
                     // SAFETY: a timer of this live window, on its thread.
                     unsafe {
-                        let _ = KillTimer(Some(hwnd), PROMPT);
+                        let _ = KillTimer(Some(hwnd), lparam.0 as usize);
                     }
                     crate::show_note(&app, &note);
                     redraw(hwnd);
@@ -3726,6 +3972,7 @@ struct Root {
 struct Button {
     hwnd: isize,
     command: Command,
+    token: usize,
 }
 
 /// The element is gone: the window was destroyed, or the button is not in the pill's look any more.
@@ -3777,10 +4024,16 @@ fn screen_rect(hwnd: isize, at: &D2D_RECT_F) -> UiaRect {
     }
 }
 
-/// A runtime id for a button: UI Automation's prefix for an element inside a window, then the command's number.
-fn runtime_id(command: Command) -> windows::core::Result<*mut SAFEARRAY> {
-    let ids = [UiaAppendRuntimeId as i32, command as i32 + 1];
-    // SAFETY: a vector of two 4-byte integers, filled in place; UI Automation frees it.
+/// A runtime id for a button: window prefix, command and prompt generation (0 for persistent controls).
+fn runtime_id(command: Command, token: usize) -> windows::core::Result<*mut SAFEARRAY> {
+    let token = token as u64;
+    let ids = [
+        UiaAppendRuntimeId as i32,
+        command as i32 + 1,
+        token as i32,
+        (token >> 32) as i32,
+    ];
+    // SAFETY: a vector of four 4-byte integers, filled in place; UI Automation frees it.
     unsafe {
         let array = SafeArrayCreateVector(VT_I4, 0, ids.len() as u32);
         if array.is_null() {
@@ -3794,7 +4047,13 @@ fn runtime_id(command: Command) -> windows::core::Result<*mut SAFEARRAY> {
 }
 
 fn button(hwnd: isize, command: Command) -> IRawElementProviderFragment {
-    Button { hwnd, command }.into()
+    let token = with_state(hwnd, |state| state.layout_token).unwrap_or(usize::MAX);
+    Button {
+        hwnd,
+        command,
+        token,
+    }
+    .into()
 }
 
 impl IRawElementProviderSimple_Impl for Root_Impl {
@@ -3928,6 +4187,9 @@ impl Button_Impl {
     /// The button's place in the pill's look now, or gone when the look has none.
     fn at(&self) -> windows::core::Result<(Vec<Command>, D2D_RECT_F)> {
         with_state(self.hwnd, |state| {
+            if !prompt_action_matches(state.current_token(), state.layout_token, self.token) {
+                return None;
+            }
             let layout = state.layout.as_ref()?;
             let at = layout
                 .parts
@@ -4019,7 +4281,7 @@ impl IRawElementProviderFragment_Impl for Button_Impl {
 
     fn GetRuntimeId(&self) -> windows::core::Result<*mut SAFEARRAY> {
         self.at()?;
-        runtime_id(self.command)
+        runtime_id(self.command, self.token)
     }
 
     fn BoundingRectangle(&self) -> windows::core::Result<UiaRect> {
@@ -4049,7 +4311,7 @@ impl IInvokeProvider_Impl for Button_Impl {
         if self.held() {
             return Err(HRESULT(UIA_E_ELEMENTNOTENABLED as i32).into());
         }
-        run(HWND(self.hwnd as _), self.command);
+        run(HWND(self.hwnd as _), self.command, self.token);
         Ok(())
     }
 }
@@ -4068,6 +4330,7 @@ mod tests {
     use delia_audio::TrackStatus;
     use delia_core::note::{CaptureWarning, SourceKind};
     use delia_notes::RecorderStatus;
+    use delia_store::settings::PillMode;
     use serde::Deserialize;
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
@@ -5064,13 +5327,133 @@ mod tests {
     }
 
     // spec: recording R40
+    // spec: detection R4
+    #[test]
+    fn replacement_rejects_the_previous_press_invoke_and_timer() {
+        use super::{
+            current_prompt_token, next_prompt_token, prompt_action_matches, prompt_timer_matches,
+            take_current_offer,
+        };
+        let zoom = Some((Offer::Meeting("Zoom".into()), false));
+        let event = Some((
+            Offer::Event {
+                ids: vec!["later".into()],
+                line: "Later".into(),
+            },
+            false,
+        ));
+        let a = next_prompt_token().unwrap();
+        let b = next_prompt_token().unwrap();
+        assert_ne!(a, b);
+        // Press/Invoke for A may run only while A is current and drawn.
+        assert!(prompt_action_matches(current_prompt_token(&zoom, a), a, a));
+        for command in [
+            Command::RecordMeeting,
+            Command::NotNow,
+            Command::Open,
+            Command::LastNote,
+        ] {
+            // B replaced A before redraw, before release, or after a queued RUN.
+            assert!(
+                !prompt_action_matches(current_prompt_token(&event, b), a, a),
+                "{command:?}"
+            );
+            assert!(
+                !prompt_action_matches(current_prompt_token(&event, b), b, a),
+                "{command:?}"
+            );
+            assert!(
+                prompt_action_matches(current_prompt_token(&event, b), b, b),
+                "{command:?}"
+            );
+        }
+        let mut replacement = event.clone();
+        assert_eq!(take_current_offer(&mut replacement, b, b, a), None);
+        assert_eq!(
+            replacement, event,
+            "stale Record or Dismiss cannot consume B"
+        );
+        assert_eq!(take_current_offer(&mut replacement, b, a, a), None);
+        assert_eq!(replacement, event, "A's still-drawn UI cannot act on B");
+        assert_eq!(take_current_offer(&mut replacement, b, b, b), event);
+        assert_eq!(replacement, None);
+        assert!(!prompt_timer_matches(current_prompt_token(&event, b), a));
+        assert!(prompt_timer_matches(current_prompt_token(&event, b), b));
+        // Dismiss B, then a new episode of the same app gets its own generation.
+        assert!(!prompt_action_matches(current_prompt_token(&None, b), b, b));
+        assert!(!prompt_timer_matches(current_prompt_token(&None, b), b));
+        let c = next_prompt_token().unwrap();
+        assert_ne!(a, c);
+        assert!(!prompt_action_matches(current_prompt_token(&zoom, c), c, a));
+        assert!(prompt_action_matches(current_prompt_token(&zoom, c), c, c));
+        assert!(
+            prompt_action_matches(0, 0, 0),
+            "ordinary recording controls remain available"
+        );
+        assert!(!prompt_timer_matches(0, 0));
+    }
+
+    // spec: recording R40
+    #[test]
+    fn hidden_calls_mode_has_no_rest_surface_and_never_lingers_into_recording() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let mut island = Island {
+            surface: None,
+            model: None,
+            mode: PillMode::Hidden,
+        };
+        let open = |_: Option<&Model>| {
+            log.borrow_mut().push("open rest".into());
+            Some(Fake {
+                log: Rc::clone(&log),
+            })
+        };
+        let offer_open = |offer: &Offer| {
+            log.borrow_mut()
+                .push(format!("open offer {}", offer.line()));
+            Some(Fake {
+                log: Rc::clone(&log),
+            })
+        };
+        island.switch(PillMode::Calls, open);
+        island.report(None, open);
+        assert!(island.surface.is_none());
+        island.prompt(Some(&Offer::Meeting("Zoom".into())), offer_open);
+        assert!(island.surface.is_some());
+        island.ready("unused");
+        island.report(Some(at(false, 0)), open);
+        assert!(island.surface.is_none());
+        island.prompt(Some(&Offer::Meeting("Teams".into())), offer_open);
+        assert!(island.surface.is_none());
+        island.report(None, open);
+        assert!(island.surface.is_none());
+        island.switch(PillMode::Hidden, open);
+        island.prompt(Some(&Offer::Meeting("Meet".into())), offer_open);
+        assert!(island.surface.is_none());
+        island.switch(PillMode::Always, open);
+        assert!(island.surface.is_some());
+        assert!(
+            log.borrow()
+                .iter()
+                .any(|line| line.starts_with("open offer"))
+        );
+        assert_eq!(
+            log.borrow()
+                .iter()
+                .filter(|line| line.as_str() == "open rest")
+                .count(),
+            1
+        );
+    }
+
+    // spec: recording R40
     #[test]
     fn the_switch_makes_and_releases_the_pill_and_reports_update_it() {
         let log = Rc::new(RefCell::new(Vec::new()));
         let mut island = Island {
             surface: None,
             model: None,
-            on: false,
+            mode: PillMode::Hidden,
         };
         let open = |model: Option<&Model>| {
             log.borrow_mut().push(match model {
@@ -5082,17 +5465,17 @@ mod tests {
             })
         };
         // The launch with the switch on.
-        island.switch(true, open);
+        island.switch(PillMode::Always, open);
         island.report(Some(at(false, 0)), open);
         island.report(Some(at(true, 1000)), open);
         island.report(None, open);
         // Off releases it at once; a recording meanwhile makes nothing.
-        island.switch(false, open);
+        island.switch(PillMode::Hidden, open);
         island.report(Some(at(false, 0)), open);
         island.report(Some(at(false, 1000)), open);
         // On during the recording shows it at once; Quit releases it.
-        island.switch(true, open);
-        island.switch(false, open);
+        island.switch(PillMode::Always, open);
+        island.switch(PillMode::Hidden, open);
         assert_eq!(
             *log.borrow(),
             [
@@ -5115,13 +5498,13 @@ mod tests {
         let mut island = Island::<Fake> {
             surface: None,
             model: None,
-            on: false,
+            mode: PillMode::Hidden,
         };
         let failing = |_: Option<&Model>| {
             *opened.borrow_mut() += 1;
             None
         };
-        island.switch(true, failing);
+        island.switch(PillMode::Always, failing);
         island.report(Some(at(false, 0)), failing);
         island.report(None, failing);
         assert_eq!(*opened.borrow(), 3);

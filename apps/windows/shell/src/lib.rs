@@ -199,6 +199,8 @@ pub fn run() {
             shortcuts::shortcut_capture,
             island::pill_get,
             island::pill_set,
+            island::pill_mode_get,
+            island::pill_mode_set,
             toast::toast_get,
             toast::toast_set,
             microphone::microphone_get,

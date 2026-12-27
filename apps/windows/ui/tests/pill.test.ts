@@ -210,3 +210,23 @@ test("a pick that fails while the page made again reads the list says why, and t
   await Promise.all([first, second, reading]);
   assert.deepEqual(shown, ["ru", "es", "ru"]);
 });
+
+// spec: recording R40
+test("Windows call-only and hidden choices are distinct, and a tray restore refreshes Settings", async () => {
+  type Mode = "always" | "calls" | "hidden";
+  let saved: Mode = "always";
+  const shown: Mode[] = [];
+  const writes: Mode[] = [];
+  const pill = pillSwitch<Mode>(
+    async () => saved,
+    async (mode) => { writes.push(mode); saved = mode; },
+    (mode) => shown.push(mode),
+    () => assert.fail("unexpected save failure"),
+  );
+  await Promise.all([pill.change("calls"), pill.change("hidden")]);
+  assert.deepEqual(writes, ["calls", "hidden"]);
+  assert.equal(shown.at(-1), "hidden");
+  saved = "always"; // the native tray action saved this value
+  await pill.refresh();
+  assert.equal(shown.at(-1), "always");
+});
