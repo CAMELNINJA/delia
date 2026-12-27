@@ -46,6 +46,10 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored var start: @MainActor (String) -> String? = { _ in nil }
     /// R5's continuation: Record of the next call in a new note, as `start`, taking only that call's own calendar meeting.
     @ObservationIgnored var startNext: @MainActor (String) -> String? = { _ in nil }
+    /// Real capture rechecks the same call and current consent before device open; test rigs can
+    /// continue using synchronous start/startNext.
+    @ObservationIgnored var startAdmitted: (@MainActor (String, Bool, @escaping @MainActor () -> Bool) -> String?)?
+    @ObservationIgnored var admissionChanged: @MainActor () -> Void = {}
     /// The stop at a call's end of the recording with this id (R5), which keeps why (note R25).
     @ObservationIgnored var stopAtCallEnd: @MainActor (String) -> Void = { _ in }
     /// What the recording running heard (R5, recording R34), read at each step and never followed, so no sound wakes detection.
@@ -62,6 +66,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     @ObservationIgnored var stopAfterQuiet: @MainActor (String) -> Void = { _ in }
     /// Whether `recordMeetings` is on.
     @ObservationIgnored var automatic: @MainActor () -> Bool = { false }
+    @ObservationIgnored var captureReady: @MainActor () -> Bool = { true }
     /// R1: the bundle ids of the apps running now, by which the call service is FaceTime's or Phone's call, read once each time
     /// a list of processes is mapped; the app's are `NSWorkspace`'s, and none by default, so no test reads the real ones.
     @ObservationIgnored var runningApps: @MainActor () -> [String] = { [] }
@@ -115,7 +120,7 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     func follow(_ detect: Bool) {
         guard detect != on else { return }
         end()
-        on = detect
+        on = detect; admissionChanged()
         guard detect else { return }
         let token = generation
         let started = watch { told in Task { @MainActor [weak self] in self?.watched(told, token) } }
@@ -130,14 +135,25 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     }
     /// R5's continuation, told once the recording with this id stopped at its call's end and its note is saved (note R25): the
     /// call that goes on records at once in a new note, as the prompt's Record records it, with no offer, and belongs to its app,
-    /// only while that call is still there: the same episode, on the microphone as the watch last told. A stop that ended
+    /// only with current capture readiness and automatic opt-in while that call is still there: the same episode, on the microphone as the watch last told. A stop that ended
     /// otherwise never tells it, and nothing starts once detection was turned off meanwhile (R6). True when the new note started.
     @discardableResult func stoppedAtCallEnd(_ id: String) -> Bool {
         guard on, let going = continuing, going.id == id else { return false }
         continuing = nil
-        guard holding.contains(going.app), detector.episodeStart(going.app) == going.since, let started = startNext(going.app) else { return false }
+        guard let started = startUnattended(going.app, since: going.since, goesOn: true) else { return false }
         detector.own(going.app, recording: started)
         return true
+    }
+    private func startUnattended(_ app: String, since: Int, goesOn: Bool) -> String? {
+        let token = generation
+        let admitted: @MainActor () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return on && generation == token && captureReady() && automatic() &&
+                holding.contains(app) && detector.episodeStart(app) == since
+        }
+        guard admitted() else { return nil }
+        if let startAdmitted { return startAdmitted(app, goesOn, admitted) }
+        return goesOn ? startNext(app) : start(app)
     }
     /// R5's continuation, a stop waiting for quiet and its fresh read are dropped: a Stop, Quit's included, or a Record came before
     /// the old note's stop ended, or while it waited or read.
@@ -156,12 +172,18 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     private func step() {
         guard on else { return }
         let at = now(), current = running(), heard = quiet()
+        // A queued watch/timer may race a permission or setup change; never consume an offer
+        // while idle and not ready. The readiness observer will arm a fresh watch.
+        if current == nil && !captureReady() { follow(false); return }
         let action = detector.step(rules, now: at, holding: holding, recording: current.map { ($0.id, $0.paused, $0.pausedOnce) },
                                    heard: heard.heardMs, automatic: automatic())
         if current != nil { offer = nil } // R4: the prompt goes when a recording starts
         switch action {
         case .prompt(let app)?: offers += 1; offer = MeetingOffer(app: app, id: offers)
-        case .start(let app)?: if let id = start(app) { detector.own(app, recording: id) }
+        case .start(let app)?:
+            if let since = detector.episodeStart(app), let id = startUnattended(app, since: since, goesOn: false) {
+                detector.own(app, recording: id)
+            }
         // R5: still that recording, not paused and never paused, as it is stopped; a plain stop first waits for the computer's
         // sound to go quiet, one that goes on does not, as the next call's own sound fills it.
         case .stop(let id, let next)?:
@@ -222,9 +244,10 @@ private let detectionLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "",
     private func watched(_ told: [String]?, _ token: Int) {
         guard on, token == generation else { return }
         // A watch the audio server refused rests until detection is turned on again or the next launch.
-        guard let told else { return end() }
+        guard let told else { end(); admissionChanged(); return }
         given = kept()
         holding = meetingAppsHolding(rules, processes: told, running: runningApps(), given: &given); listed = true
+        admissionChanged()
         if holding.isEmpty { seenHolding = false }
         let next = asked?.next?.app
         asked?.heldBy.formUnion(holding.filter { $0 != next })
@@ -319,10 +342,19 @@ func continuousMilliseconds() -> @Sendable () -> Int {
 
 /// R6: detection follows its saved switches, each taking effect on the main actor before its save returns, so nothing
 /// detection queued before the save acts after it; `allowed` is false at a check launch.
-@MainActor func followSettings(_ detection: MeetingDetection, settings: AppSettings, allowed: Bool) {
-    detection.automatic = { settings.value.detectMeetings && settings.value.recordMeetings }
-    settings.saved = { detection.follow(allowed && $0.detectMeetings) }
-    detection.follow(allowed && settings.value.detectMeetings)
+@MainActor @discardableResult func followSettings(_ detection: MeetingDetection, settings: AppSettings, allowed: Bool,
+                                                ready: @escaping @MainActor () -> Bool = { true },
+                                                recordingActive: @escaping @MainActor () -> Bool = { false }) -> Observed {
+    detection.captureReady = ready
+    detection.automatic = { ready() && settings.value.detectMeetings && settings.value.recordMeetings }
+    let refresh: @MainActor () -> Void = {
+        detection.admissionChanged()
+        // Do not consume a call episode before capture is ready. Start a fresh watch when readiness
+        // arrives; it sees only a call still holding input. Keep stop detection for an active recording.
+        detection.follow(allowed && settings.value.detectMeetings && (ready() || recordingActive()))
+    }
+    settings.saved = { _ in refresh() }
+    return Observed(refresh)
 }
 
 /// R4: the island shows detection's offer as its prompt, whose Record and Not now are detection's, a calendar meeting's going
@@ -353,12 +385,18 @@ func continuousMilliseconds() -> @Sendable () -> Int {
     detection.quiet = { recording.quiet() }
     func start(goesOn: Bool) -> @MainActor (String) -> String? {
         { meeting in
-            guard recording.state == .idle else { return nil }
+            guard recording.state == .idle, recording.canStart else { return nil }
             recordFromIsland(recording, library: library, meeting: meeting, goesOn: goesOn, failed: failed)
             return recording.state == .idle ? nil : recording.generation
         }
     }
     detection.start = start(goesOn: false); detection.startNext = start(goesOn: true)
+    detection.startAdmitted = { meeting, goesOn, admission in
+        guard recording.state == .idle, recording.canStart, admission() else { return nil }
+        recordFromIsland(recording, library: library, meeting: meeting, goesOn: goesOn, admission: admission, failed: failed)
+        return recording.state == .idle ? nil : recording.generation
+    }
+    detection.admissionChanged = { [weak recording] in recording?.recheckPendingAdmission() }
 }
 
 /// Recording R45: the app's wiring of the call detection sees: the notes read it with the recording (`TranscriptionApp.callOn`),

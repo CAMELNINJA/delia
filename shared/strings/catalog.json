@@ -3927,6 +3927,59 @@
         "mac"
       ]
     },
+    "welcome.assistants-title": {
+      "en": "Use your notes with AI assistants",
+      "ru": "Используйте заметки с ИИ-помощниками",
+      "es": "Usa tus notas con asistentes de IA",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "welcome.assistants-detail": {
+      "en": "Opening setup does not grant access to your calls; you can skip this step.",
+      "ru": "Открытие настройки не даёт доступа к звонкам; этот шаг можно пропустить.",
+      "es": "Abrir la configuración no concede acceso a tus llamadas; puedes omitir este paso.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "welcome.assistants-skip": {
+      "en": "Skip for now",
+      "ru": "Пропустить пока",
+      "es": "Omitir por ahora",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "welcome.assistants-open": {
+      "en": "Open assistant setup",
+      "ru": "Открыть настройку помощников",
+      "es": "Abrir la configuración de asistentes",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "capture.setup-wait": {
+      "en": "Recording is not ready yet; no audio has been recorded.",
+      "ru": "Запись пока не готова; аудио ещё не записано.",
+      "es": "La grabación aún no está lista; no se ha grabado audio.",
+      "platforms": [
+        "mac"
+      ]
+    },
+    "welcome.capture-wait": {
+      "en": "Automatic recording waits for the audio and storage checks.",
+      "ru": "Автоматическая запись ждёт завершения проверки звука и хранилища.",
+      "es": "La grabación automática espera a que terminen las comprobaciones de audio y almacenamiento.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
     "welcome.title": {
       "en": "Delia writes down your calls, right on your Mac.",
       "ru": "Delia превращает ваши звонки в заметки прямо на вашем Mac.",
@@ -8506,6 +8559,14 @@
       "en": "Record and transcribe calls locally",
       "ru": "Локальная запись и расшифровка звонков",
       "es": "Graba y transcribe llamadas localmente"
+    },
+    "record.continuation-deferred": {
+      "en": "Delia could not confirm the next call. The current recording continues until Delia can check again or you stop it.",
+      "ru": "Не удалось подтвердить следующий звонок. Текущая запись продолжается до повторной проверки или вашей остановки.",
+      "es": "Delia no pudo confirmar la siguiente llamada. La grabación actual continúa hasta que Delia pueda comprobarlo de nuevo o la detengas.",
+      "platforms": [
+        "windows"
+      ]
     }
   }
 }

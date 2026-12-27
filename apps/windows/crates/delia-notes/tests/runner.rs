@@ -547,7 +547,9 @@ fn a_note_whose_engine_is_missing_waits_and_runs_when_the_engine_lands() {
     let (root, store) = temp_store("waits-for-engine");
     let id = store.create(1000).unwrap();
     store.save(&note(&id, NoteStatus::Processing)).unwrap();
-    write_wav(&store.audio_path(&id, SourceKind::Microphone), 1.0, 0.1);
+    let audio = store.audio_path(&id, SourceKind::Microphone);
+    write_wav(&audio, 1.0, 0.1);
+    let captured = std::fs::read(&audio).unwrap();
     let engines = FakeEngines::with_installed(false);
 
     let notes = open(store, engines.clone());
@@ -556,6 +558,7 @@ fn a_note_whose_engine_is_missing_waits_and_runs_when_the_engine_lands() {
         "a waiting note does not hold the runner"
     );
     assert_waits(&notes, &root, &id);
+    assert_eq!(std::fs::read(&audio).unwrap(), captured);
     assert_eq!(engines.decodes.load(Ordering::Relaxed), 0);
 
     // Setup installs Parakeet and says so.
@@ -566,6 +569,7 @@ fn a_note_whose_engine_is_missing_waits_and_runs_when_the_engine_lands() {
     assert_eq!(done.status, NoteStatus::Ready, "{done:?}");
     assert!(!notes.waiting(&id));
     assert!(!done.lines.is_empty());
+    assert_eq!(std::fs::read(&audio).unwrap(), captured);
     let _ = std::fs::remove_dir_all(root);
 }
 

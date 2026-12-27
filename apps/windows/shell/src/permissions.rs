@@ -100,8 +100,12 @@ pub(crate) fn microphone_denied() -> bool {
 #[tauri::command(async)]
 pub fn permissions_check(app: AppHandle) -> bool {
     let (denied, back) = check_with(|| read_values(&places()), &LAST);
-    if back && let Some(setup) = app.try_state::<Setup>() {
-        setup.retry_failed(&app, "mic-test");
+    if let Some(setup) = app.try_state::<Setup>() {
+        if denied {
+            setup.microphone_denied(&app);
+        } else if back {
+            setup.retry_failed(&app, "mic-test");
+        }
     }
     denied
 }

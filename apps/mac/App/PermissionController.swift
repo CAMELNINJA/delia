@@ -33,6 +33,13 @@ import Observation
         if systemAccess.mayRecord && !sourceProbeOutstanding(.system) { result.insert(.system) }
         return result
     }
+    /// At least one selected source has authorized access and passed a real probe. A blocked or
+    /// outstanding probe is not readiness. Muted is an opened source, not a failed permission check.
+    func captureReady(recordCallSound: Bool) -> Bool {
+        let usable = allowed
+        return (usable.contains(.microphone) && (microphone == .available || microphone == .muted)) ||
+            (recordCallSound && usable.contains(.system) && (system == .available || system == .muted))
+    }
     func firstLaunch() async { await check(request: true) }
     /// The welcome screen's Get started: macOS's own dialog for one source at a time (setup R16).
     func ask(_ source: CaptureSource) async { await check(request: true, sources: [source]) }

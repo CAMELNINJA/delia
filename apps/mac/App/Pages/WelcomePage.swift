@@ -6,6 +6,7 @@ import SwiftUI
 struct WelcomePage: View {
     let runtime: AppRuntime
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openSettings) private var openSettings
     var body: some View {
         let mode = runtime.mascot.colours.mode(scheme)
         VStack(spacing: 0) {
@@ -22,6 +23,18 @@ struct WelcomePage: View {
                         .keyboardShortcut(.defaultAction)
                 case .microphone: Text(S.welcomeMicrophone())
                 case .callSound: Text(S.welcomeCallSound())
+                case .assistants:
+                    VStack(spacing: 12) {
+                        Text(S.welcomeAssistantsTitle()).font(.title3.weight(.semibold))
+                        Text(S.mcpAssistantsIntro())
+                        Text(S.welcomeAssistantsDetail()).font(.callout)
+                        Text(S.mcpProvider()).font(.callout)
+                        HStack(spacing: 12) {
+                            Button(S.welcomeAssistantsOpen()) { runtime.finishWelcome(open: openSettings) }
+                            Button(S.welcomeAssistantsSkip()) { runtime.finishWelcome() }
+                        }
+                    }
+                case .finishing: Text(S.welcomeCaptureWait())
                 }
             }
             .font(.title3).multilineTextAlignment(.center)
@@ -36,21 +49,31 @@ struct WelcomePage: View {
 }
 
 /// Get started (setup R13, R16): macOS's own dialog for the microphone, then for the call's sound, each after one line
-/// saying why, then the app. A second click while it asks starts nothing.
-@MainActor func getStarted(_ ui: UIState, ask: (CaptureSource) async -> Void, finish: () -> Void) async {
+/// saying why, then an optional assistant setup invitation. A second click while it asks starts nothing.
+@MainActor func getStarted(_ ui: UIState, ask: (CaptureSource) async -> Void) async {
     guard ui.welcomeStep == .intro else { return }
     ui.welcomeStep = .microphone
     await ask(.microphone)
     ui.welcomeStep = .callSound
     await ask(.system)
-    finish()
+    ui.welcomeStep = .assistants
+}
+
+/// One explicit choice finishes the invitation. Opening setup is navigation, not connecting or enabling access.
+@MainActor func finishWelcomeChoice(_ ui: UIState, finish: () -> Void, open: (() -> Void)? = nil) {
+    guard ui.welcomeStep == .assistants else { return }
+    ui.welcomeStep = .finishing
+    finish(); open?()
 }
 
 extension AppRuntime {
     /// The welcome screen's Get started; the UI check's runtime asks macOS for nothing. The mark is Delia's own
     /// bookkeeping, so a save that fails only shows the welcome screen again next time.
     func startFromWelcome() async {
-        await getStarted(ui, ask: { [permissions, synthetic] source in if !synthetic { await permissions.ask(source) } },
-                         finish: { appSettings.keep { $0.welcomed = true } })
+        await getStarted(ui, ask: { [permissions, synthetic] source in if !synthetic { await permissions.ask(source) } })
+    }
+    func finishWelcome(open: OpenSettingsAction? = nil) {
+        let show: (() -> Void)? = open.map { action in { self.ui.openAiAppsSettings(action) } }
+        finishWelcomeChoice(ui, finish: { appSettings.keep { $0.welcomed = true } }, open: show)
     }
 }

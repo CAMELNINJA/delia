@@ -89,6 +89,12 @@ final class SetupController {
         }
     }
     var isComplete: Bool { states.allSatisfy { $0.1 == .done || $0.1 == .skipped } }
+    /// Capture needs the platform and storage checks, not downloaded speech or summary models.
+    var captureChecksReady: Bool {
+        ["os-version", "disk-space"].allSatisfy { id in
+            runner.states.first(where: { $0.0 == id })?.1 == .done
+        }
+    }
     /// The steps that are done or skipped (R8).
     var done: Int { states.count(where: { $0.1 == .done || $0.1 == .skipped }) }
 

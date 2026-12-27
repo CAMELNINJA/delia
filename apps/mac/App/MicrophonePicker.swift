@@ -110,7 +110,7 @@ struct MicrophoneLines: View {
 struct RecordingNotice: View {
     let recording: RecordingController
     var body: some View {
-        if let notice = recording.notice {
+        if let notice = recording.notice, notice != .setupWaiting || !recording.canStart {
             Text(notice.text)
             if notice == .microphoneWatchFailed || notice == .lookupStalled {
                 Button(S.setupActionRetry()) { recording.retryMicrophoneWatch() }.accessibilityHint(notice.text)

@@ -44,6 +44,8 @@ pub type Waker = Arc<dyn Fn() + Send + Sync>;
 pub struct Holding {
     pub names: Vec<String>,
     pub stale: bool,
+    /// Every enumerated device/session was read; unlike stale, false even when an unanswered device has no cached names.
+    pub whole: bool,
 }
 
 /// One read of an active capture device.
@@ -62,12 +64,16 @@ impl LastRead {
     /// most `keep` from the first read that failed. A device not in `reads`, as one unplugged, is forgotten.
     fn take(&mut self, reads: Vec<DeviceRead>, now: Instant, keep: Duration) -> Holding {
         let mut before = std::mem::take(&mut self.0);
-        let mut holding = Holding::default();
+        let mut holding = Holding {
+            whole: true,
+            ..Holding::default()
+        };
         for read in reads {
             holding.names.extend(read.names.iter().cloned());
             let last = if read.whole {
                 (read.names, None)
             } else {
+                holding.whole = false;
                 let (names, failing) = before.remove(&read.id).unwrap_or_default();
                 let since = failing.unwrap_or(now);
                 holding.stale |= !read.names.is_empty();
@@ -139,6 +145,7 @@ impl SessionWatch {
         self.release();
         // Each active device: its endpoint id, the names read and whether every question about it was answered.
         let mut reads: Vec<DeviceRead> = Vec::new();
+        let mut complete = true;
         // Each session found, with its device's place in `reads`; none for one reported made.
         let mut found: Vec<(IAudioSessionControl, Option<usize>)> = Vec::new();
         // SAFETY: COM calls on objects of this apartment; each client registered is kept until it is unregistered.
@@ -154,6 +161,7 @@ impl SessionWatch {
                     CoTaskMemFree(Some(id.0 as *const _));
                     Ok((device, text))
                 }) else {
+                    complete = false;
                     continue;
                 };
                 let at = reads.len();
@@ -213,6 +221,8 @@ impl SessionWatch {
             let mut unread = || {
                 if let Some(at) = device {
                     reads[at].whole = false;
+                } else {
+                    complete = false;
                 }
             };
             // A session listed and reported made is one object: COM gives it one IUnknown.
@@ -273,6 +283,7 @@ impl SessionWatch {
         let mut holding = self.last.take(reads, Instant::now(), keep);
         holding.names.extend(made_names);
         holding.stale |= made_untold;
+        holding.whole &= complete && !made_untold;
         let mut seen = HashSet::new();
         holding.names.retain(|name| seen.insert(name.clone()));
         Ok(holding)
@@ -599,44 +610,51 @@ mod tests {
             names: names.iter().map(|name| name.to_string()).collect(),
             whole,
         };
-        let holding = |names: &[&str], stale| Holding {
+        let holding = |names: &[&str], stale, whole| Holding {
             names: names.iter().map(|name| name.to_string()).collect(),
             stale,
+            whole,
         };
         let (start, keep) = (Instant::now(), Duration::from_secs(300));
         let at = |s| start + Duration::from_secs(s);
         let mut last = LastRead::default();
         // Never read whole: nothing to keep.
         let first = last.take(vec![read("usb", &[], false)], at(0), keep);
-        assert_eq!(first, holding(&[], false));
+        assert_eq!(first, holding(&[], false, false));
         let call = last.take(
             vec![read("usb", &["zoom"], true), read("web", &[], true)],
             at(1),
             keep,
         );
-        assert_eq!(call, holding(&["zoom"], false));
+        assert_eq!(call, holding(&["zoom"], false, true));
         // Hours later both the read and the one that confirms it fail: Zoom still holds it.
         for s in [9_000, 9_020, 9_299] {
             let failed = vec![read("usb", &[], false), read("web", &[], true)];
-            assert_eq!(last.take(failed, at(s), keep), holding(&["zoom"], true));
+            assert_eq!(
+                last.take(failed, at(s), keep),
+                holding(&["zoom"], true, false)
+            );
         }
         // Not for ever.
         let failed = last.take(vec![read("usb", &[], false)], at(9_300), keep);
-        assert_eq!(failed, holding(&[], false));
+        assert_eq!(failed, holding(&[], false, false));
         // An app seen on it now is read again however long Windows has failed, as nothing may tell of its end.
         let seen = last.take(vec![read("usb", &["zoom"], false)], at(9_301), keep);
-        assert_eq!(seen, holding(&["zoom"], true));
+        assert_eq!(seen, holding(&["zoom"], true, false));
         // A whole read is what it says, and a device gone is forgotten.
         last.take(vec![read("usb", &["zoom"], true)], at(9_400), keep);
         assert_eq!(
             last.take(vec![read("usb", &[], true)], at(9_401), keep),
-            holding(&[], false)
+            holding(&[], false, true)
         );
         last.take(vec![read("usb", &["zoom"], true)], at(9_402), keep);
-        assert_eq!(last.take(Vec::new(), at(9_403), keep), holding(&[], false));
+        assert_eq!(
+            last.take(Vec::new(), at(9_403), keep),
+            holding(&[], false, true)
+        );
         assert_eq!(
             last.take(vec![read("usb", &[], false)], at(9_404), keep),
-            holding(&[], false)
+            holding(&[], false, false)
         );
     }
 

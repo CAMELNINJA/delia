@@ -2412,6 +2412,48 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func welcomeAssistantsTitle() -> String {
+        let en = "Use your notes with AI assistants"
+        let ru = "Используйте заметки с ИИ-помощниками"
+        let es = "Usa tus notas con asistentes de IA"
+        return pick(en, ru, es)
+    }
+
+    static func welcomeAssistantsDetail() -> String {
+        let en = "Opening setup does not grant access to your calls; you can skip this step."
+        let ru = "Открытие настройки не даёт доступа к звонкам; этот шаг можно пропустить."
+        let es = "Abrir la configuración no concede acceso a tus llamadas; puedes omitir este paso."
+        return pick(en, ru, es)
+    }
+
+    static func welcomeAssistantsSkip() -> String {
+        let en = "Skip for now"
+        let ru = "Пропустить пока"
+        let es = "Omitir por ahora"
+        return pick(en, ru, es)
+    }
+
+    static func welcomeAssistantsOpen() -> String {
+        let en = "Open assistant setup"
+        let ru = "Открыть настройку помощников"
+        let es = "Abrir la configuración de asistentes"
+        return pick(en, ru, es)
+    }
+
+    static func captureSetupWait() -> String {
+        let en = "Recording is not ready yet; no audio has been recorded."
+        let ru = "Запись пока не готова; аудио ещё не записано."
+        let es = "La grabación aún no está lista; no se ha grabado audio."
+        return pick(en, ru, es)
+    }
+
+    static func welcomeCaptureWait() -> String {
+        let en = "Automatic recording waits for the audio and storage checks."
+        let ru = "Автоматическая запись ждёт завершения проверки звука и хранилища."
+        let es = "La grabación automática espera a que terminen las comprobaciones de audio y almacenamiento."
+        return pick(en, ru, es)
+    }
+
     static func welcomeTitle() -> String {
         let en = "Delia writes down your calls, right on your Mac."
         let ru = "Delia превращает ваши звонки в заметки прямо на вашем Mac."

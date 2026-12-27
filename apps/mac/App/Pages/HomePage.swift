@@ -110,7 +110,7 @@ private struct Recorder: View {
                     Label(active ? S.recordStop() : S.recordStart(), systemImage: active ? "stop.fill" : "circle.fill")
                 }
                 .buttonStyle(PillButtonStyle(fill: hexColor(active ? mode.recording : mode.accent), ink: hexColor(scheme == .dark ? mode.bg : mode.surface)))
-                .disabled(recording.stopAsked)
+                .disabled(recording.stopAsked || (!active && !recording.canStart))
                 if recording.state == .recording {
                     Button(recording.pauseState == .paused ? S.recordResume() : S.recordPause()) {
                         if recording.pauseState == .paused { recording.resume() } else { recording.pause() }
@@ -151,7 +151,11 @@ private struct Recorder: View {
                 if permissions.microphone == .muted { Text(S.captureMicMuted()) }
             }
             .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 10)
-            ReadyLineView(runtime: runtime).padding(.top, 16)
+            if active || recording.canStart {
+                ReadyLineView(runtime: runtime).padding(.top, 16)
+            } else if recording.notice != .setupWaiting {
+                Text(S.captureSetupWait()).font(.callout).foregroundStyle(.secondary).padding(.top, 16)
+            }
         }
         .frame(maxWidth: .infinity)
         .task(id: active && visible) {

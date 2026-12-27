@@ -341,6 +341,56 @@ final class TestSleeper: @unchecked Sendable {
     #expect(check.watch.starts == 0 && !check.detection.armed)
 }
 
+@MainActor @Observable private final class FirstRunReadiness { var ready = false }
+
+// A call during setup must not consume an episode or open a recording. The freshly armed watch
+// reads only current holding; no pre-readiness call is reconstructed, and disabling readiness
+// does not drop the stop handling for an already recording call.
+// spec: setup R13 R16 R22 detection R3 R5 R6
+@MainActor @Test func firstRunReadinessArmsOnlyACurrentCallAndKeepsItsStop() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let settings = AppSettings(dir: dir), rig = Rig(), detection = rig.detection, gate = FirstRunReadiness()
+    try await settings.update { $0.recordMeetings = true }
+    let follow = followSettings(detection, settings: settings, allowed: true,
+                               ready: { gate.ready }, recordingActive: { rig.recorder.now != nil })
+    defer { follow.cancel(); detection.follow(false) }
+    #expect(rig.watch.starts == 0 && !detection.armed)
+    try await rig.holding(["us.zoom.xos"], at: 0)
+    try await rig.timer(at: 5000)
+    #expect(rig.recorder.starts.isEmpty && detection.offer == nil)
+    // The earlier call ended while setup was incomplete.
+    gate.ready = true; try await rig.settled()
+    #expect(rig.watch.starts == 1)
+    try await rig.holding([], at: 8000)
+    try await rig.timer(at: 13000)
+    #expect(rig.recorder.starts.isEmpty)
+    // A queued timer loses to newly unavailable capture readiness.
+    try await rig.holding(["us.zoom.xos"], at: 14000)
+    let stale = try #require(rig.watch.tell)
+    gate.ready = false
+    stale(["us.zoom.xos"]); try await rig.timer(at: 19000)
+    #expect(rig.recorder.starts.isEmpty && !detection.armed)
+    // New readiness makes a fresh watch of a call still on the microphone.
+    gate.ready = true; try await rig.settled()
+    #expect(rig.watch.starts == 2)
+    try await rig.holding(["us.zoom.xos"], at: 20000)
+    try await rig.timer(at: 25000)
+    #expect(rig.recorder.starts == ["Zoom"])
+    gate.ready = false; try await rig.settled()
+    #expect(detection.armed && rig.recorder.now != nil)
+    try await rig.holding([], at: 26000)
+    try await rig.timer(at: 46000)
+    #expect(rig.recorder.stops == 1 && rig.recorder.now == nil)
+    try await rig.settled()
+    #expect(!detection.armed)
+    // Ready but no explicit automatic opt-in now: prompt only.
+    try await settings.update { $0.recordMeetings = false }
+    gate.ready = true; try await rig.settled()
+    try await rig.holding(["us.zoom.xos"], at: 50000)
+    try await rig.timer(at: 55000)
+    #expect(detection.offer?.app == "Zoom" && rig.recorder.starts == ["Zoom"])
+}
+
 // The island shows detection's offer as its prompt, and its Record and Not now are detection's; a recording that starts
 // and detection turned off take the prompt away at once.
 // spec: detection R4
@@ -896,12 +946,12 @@ private func recordingConfig() throws -> CaptureConfig {
 }
 
 // The fresh read finds only the next call's app: the recording stops at its call's end, and once it stopped by itself the next
-// call's note starts at once, with no offer, also with "Record meetings automatically" off; it is that app's, so its own call's
+// call's note starts at once, with no offer, only while automatic recording remains on; it is that app's, so its own call's
 // end stops it in turn.
 // spec: detection R5
 @MainActor @Test func aStopWhoseReadFindsOnlyTheNextAppGoesOnInANewNote() async throws {
     let rig = try await goingOnRig(), detection = rig.detection
-    rig.automatic = false
+    rig.automatic = true
     rig.watch.answer(.holding(["com.google.Chrome.helper", "com.apple.Music"])); try await rig.settled()
     #expect(rig.recorder.stopped == ["r1"] && rig.recorder.starts == ["Zoom", "Chrome"] && rig.recorder.now?.id == "r2")
     #expect(detection.offer == nil && rig.vetoes.isEmpty)
@@ -909,6 +959,26 @@ private func recordingConfig() throws -> CaptureConfig {
     try await rig.timer(at: 70000)
     rig.watch.answer(.holding([])); try await rig.settled()
     #expect(rig.recorder.stopped == ["r1", "r2"] && rig.recorder.starts == ["Zoom", "Chrome"] && rig.recorder.now == nil)
+}
+
+// An accepted old recording stops normally even if its next call is no longer authorized or ready.
+// Recheck after the old note's asynchronous save, not merely when its stop was requested.
+// spec: detection R5 R6
+@MainActor @Test func anEndedCallNeverStartsAnotherWithoutCurrentConsentAndReadiness() async throws {
+    let optedOut = try await goingOnRig(), notReady = try await goingOnRig()
+    let readiness = FirstRunReadiness(); readiness.ready = true
+    notReady.detection.captureReady = { readiness.ready }
+    for rig in [optedOut, notReady] {
+        rig.recorder.endsAtStop = false
+        rig.watch.answer(.holding(["com.google.Chrome.helper"])); try await rig.settled()
+        #expect(rig.recorder.stopped == ["r1"] && rig.recorder.now?.id == "r1")
+    }
+    optedOut.automatic = false
+    readiness.ready = false
+    for rig in [optedOut, notReady] {
+        rig.recorder.stoppedByItself(); try await rig.settled()
+        #expect(rig.recorder.starts == ["Zoom"] && rig.recorder.now == nil && rig.recorder.stopped == ["r1"])
+    }
 }
 
 // Another listed app, the recording's own app back, or a read that failed cancels both the stop and the new note, and so does

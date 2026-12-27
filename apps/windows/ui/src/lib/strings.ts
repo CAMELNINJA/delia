@@ -2090,6 +2090,36 @@ export const S = {
     const es = "Ocultar este consejo";
     return pick(en, ru, es);
   },
+  welcomeAssistantsTitle(): string {
+    const en = "Use your notes with AI assistants";
+    const ru = "Используйте заметки с ИИ-помощниками";
+    const es = "Usa tus notas con asistentes de IA";
+    return pick(en, ru, es);
+  },
+  welcomeAssistantsDetail(): string {
+    const en = "Opening setup does not grant access to your calls; you can skip this step.";
+    const ru = "Открытие настройки не даёт доступа к звонкам; этот шаг можно пропустить.";
+    const es = "Abrir la configuración no concede acceso a tus llamadas; puedes omitir este paso.";
+    return pick(en, ru, es);
+  },
+  welcomeAssistantsSkip(): string {
+    const en = "Skip for now";
+    const ru = "Пропустить пока";
+    const es = "Omitir por ahora";
+    return pick(en, ru, es);
+  },
+  welcomeAssistantsOpen(): string {
+    const en = "Open assistant setup";
+    const ru = "Открыть настройку помощников";
+    const es = "Abrir la configuración de asistentes";
+    return pick(en, ru, es);
+  },
+  welcomeCaptureWait(): string {
+    const en = "Automatic recording waits for the audio and storage checks.";
+    const ru = "Автоматическая запись ждёт завершения проверки звука и хранилища.";
+    const es = "La grabación automática espera a que terminen las comprobaciones de audio y almacenamiento.";
+    return pick(en, ru, es);
+  },
   homeRecent(): string {
     const en = "Recent notes";
     const ru = "Недавние заметки";
@@ -4182,6 +4212,12 @@ export const S = {
     const en = "Record and transcribe calls locally";
     const ru = "Локальная запись и расшифровка звонков";
     const es = "Graba y transcribe llamadas localmente";
+    return pick(en, ru, es);
+  },
+  recordContinuationDeferred(): string {
+    const en = "Delia could not confirm the next call. The current recording continues until Delia can check again or you stop it.";
+    const ru = "Не удалось подтвердить следующий звонок. Текущая запись продолжается до повторной проверки или вашей остановки.";
+    const es = "Delia no pudo confirmar la siguiente llamada. La grabación actual continúa hasta que Delia pueda comprobarlo de nuevo o la detengas.";
     return pick(en, ru, es);
   },
 };

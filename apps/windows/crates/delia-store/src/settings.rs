@@ -43,8 +43,7 @@ pub struct Settings {
     /// Summary R25: whether each engine writes a ready note's summary by itself, as the user chose it, by the engine's
     /// id, with the host it was chosen for; none until the user chooses.
     pub summary_auto: BTreeMap<String, AutoChoice>,
-    /// Mcp R1: the local MCP server may answer AI apps. `load_settings` turns it on at a first launch and in a file from
-    /// before the switch, and saves it at once; it is off after a file that was not valid, and in the defaults.
+    /// Mcp R1: the local MCP server may answer AI apps only while the saved switch is on.
     pub mcp_server: bool,
     /// Webhook R1: what the webhook gets, `json` or `slack`; none for JSON.
     pub webhook_format: Option<String>,
@@ -349,18 +348,20 @@ fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<bool>, D
     bool::deserialize(value).map(Some)
 }
 
-/// Mcp R1: a file from before the switch, `bytes`, with `"mcpServer": true` added at the start of its object and every
+/// Mcp R1: a file from before the switch, `bytes`, with `"mcpServer": false` added at the start of its object and every
 /// other byte kept, so no value is rewritten; none when it is not an object, as a list, or the server would not read the
-/// switch on.
+/// switch off.
 fn with_switch(bytes: &[u8]) -> Option<Vec<u8>> {
     let start = bytes.iter().position(|b| !b.is_ascii_whitespace())?;
     if bytes[start] != b'{' {
         return None;
     }
     let mut text = bytes[..=start].to_vec();
-    text.extend_from_slice(b"\n  \"mcpServer\": true,");
+    text.extend_from_slice(b"\n  \"mcpServer\": false,");
     text.extend_from_slice(&bytes[start + 1..]);
-    reads_on(&text).then_some(text)
+    serde_json::from_slice::<File>(&text)
+        .is_ok_and(|file| file.version == 1 && file.mcp_server == Some(false))
+        .then_some(text)
 }
 
 /// Mcp R1: nothing at `path`, not even a link; any other answer counts as something there.
@@ -370,11 +371,10 @@ fn absent(path: &std::path::Path) -> bool {
 
 /// The settings of `dir`. A missing file gives the defaults; a bad one is moved aside to `settings.json.bad` first;
 /// one another program holds gives the defaults marked `unreadable`, which `save_settings` refuses (R28). At a first
-/// launch, with neither file there, or with a file from before the AI apps switch, the switch is on and saved at once,
-/// into that file with each other value kept, so `delia-mcp.exe`, which takes only a saved `true`, reads it on too.
-/// When that save fails, the switch is off for this launch, as the server reads it; the next launch tries again, unless
-/// a save in between wrote it off. A file the switch cannot be added to that way stays as it is, with the switch off
-/// (mcp R1).
+/// launch, with neither file there, or with a file from before the AI apps switch, the switch is off and saved at once,
+/// into that file with each other value kept, so `delia-mcp.exe`, which takes only a saved `true`, reads it off too.
+/// When that save fails, the switch remains off and the next launch tries the save again. A file the switch cannot
+/// be added to that way stays as it is, with the switch off (mcp R1).
 pub fn load_settings(dir: &DataDir) -> Settings {
     let path = dir.root().join(FILE);
     let mut read = false;
@@ -446,7 +446,7 @@ pub fn load_settings(dir: &DataDir) -> Settings {
         };
         Some((settings, before_switch))
     });
-    let (mut settings, before_switch) = match loaded {
+    let (settings, before_switch) = match loaded {
         Ok(Some((settings, None))) => return settings,
         Ok(Some((settings, Some(None)))) => {
             delia_core::log::log(
@@ -476,7 +476,6 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             };
         }
     };
-    settings.mcp_server = true;
     let saved = match before_switch {
         Some(text) => write_atomic(&path, &text),
         None => save_settings(dir, &settings),
@@ -486,7 +485,6 @@ pub fn load_settings(dir: &DataDir) -> Settings {
             "could not save the AI apps switch at launch, so it is off for this launch",
             &[("error", &e)],
         );
-        settings.mcp_server = false;
     }
     settings
 }
@@ -614,11 +612,11 @@ mod tests {
     #[test]
     fn settings_default_save_reload_and_bad_file_moved_aside() {
         let dir = dir("roundtrip");
-        // A first launch has the AI apps switch on (mcp R1), and the one default engine still to come (summary R30).
+        // A first launch has the AI apps switch off (mcp R1), and the one default engine still to come (summary R30).
         assert_eq!(
             load_settings(&dir),
             Settings {
-                mcp_server: true,
+                mcp_server: false,
                 summary_default_pending: true,
                 ..Settings::default()
             }
@@ -675,38 +673,44 @@ mod tests {
 
     // spec: mcp R1
     #[test]
-    fn the_mcp_switch_is_on_at_a_first_launch_and_in_a_file_from_before_it_and_saved_at_once() {
+    fn the_mcp_switch_is_off_at_a_first_launch_and_in_a_file_from_before_it_and_saved_at_once() {
         let dir = dir("mcp-first");
         let file = dir.root().join("settings.json");
-        // A first launch: on, and saved, so delia-mcp.exe reads it on too.
-        assert!(load_settings(&dir).mcp_server);
-        assert!(mcp_server_on(dir.root()));
+        // A first launch: off, persisted, so delia-mcp.exe also reads it off.
+        assert!(!load_settings(&dir).mcp_server);
+        assert!(!mcp_server_on(dir.root()));
         // A file from before the switch gets only the switch added: every other value stays, also one this version
         // does not read.
         let older = "{\"version\": 1, \"launchAtLoginRegistered\": true, \"recordShortcut\": \"Win+R\", \"meetingLanguage\": \"ru\"}";
         std::fs::write(&file, older).unwrap();
         let loaded = load_settings(&dir);
-        assert!(loaded.mcp_server);
+        assert!(!loaded.mcp_server);
         assert!(loaded.launch_at_login_registered);
-        assert!(mcp_server_on(dir.root()));
+        assert!(!mcp_server_on(dir.root()));
         let mut kept: serde_json::Value = serde_json::from_str(older).unwrap();
-        kept["mcpServer"] = true.into();
+        kept["mcpServer"] = false.into();
         let saved: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(saved, kept);
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
-            format!("{{\n  \"mcpServer\": true,{}", &older[1..])
+            format!("{{\n  \"mcpServer\": false,{}", &older[1..])
         );
         // Numbers this version would round, or cannot hold, stay as they are written.
         let numbers = "{\"version\": 1, \"future\": 18446744073709551617, \"far\": 1e400}";
         std::fs::write(&file, numbers).unwrap();
-        assert!(load_settings(&dir).mcp_server);
-        assert!(mcp_server_on(dir.root()));
+        assert!(!load_settings(&dir).mcp_server);
+        assert!(!mcp_server_on(dir.root()));
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
-            format!("{{\n  \"mcpServer\": true,{}", &numbers[1..])
+            format!("{{\n  \"mcpServer\": false,{}", &numbers[1..])
         );
+        // A switch previously saved on stays on and is not rewritten.
+        let on = "{\"version\": 1, \"mcpServer\": true}";
+        std::fs::write(&file, on).unwrap();
+        assert!(load_settings(&dir).mcp_server);
+        assert!(mcp_server_on(dir.root()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), on);
         // A switch saved off stays off, and the launch writes nothing.
         let off = "{\"version\": 1, \"mcpServer\": false}";
         std::fs::write(&file, off).unwrap();
@@ -790,9 +794,12 @@ mod tests {
             !launch.unreadable,
             "the file was read, so other changes still save"
         );
-        // With no save in between, the next launch saves it on.
-        assert!(load_settings(&dir).mcp_server);
-        assert!(mcp_server_on(dir.root()));
+        // With no save in between, the next launch saves it off.
+        assert!(!load_settings(&dir).mcp_server);
+        assert!(!mcp_server_on(dir.root()));
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(saved["mcpServer"], false);
         // A save in between, as of another setting, writes it off, and off it stays.
         let launch = held_launch();
         save_settings(
@@ -821,7 +828,7 @@ mod tests {
         assert_eq!(
             older,
             Settings {
-                mcp_server: true,
+                mcp_server: false,
                 summary_default_pending: false,
                 ..Settings::default()
             }
@@ -863,7 +870,7 @@ mod tests {
                 summary_engines: Default::default(),
                 summary_template: None,
                 summary_auto: Default::default(),
-                mcp_server: true,
+                mcp_server: false,
                 webhook_format: None,
                 hide_fillers: true,
                 auto_update: true,
@@ -904,7 +911,7 @@ mod tests {
         assert_eq!(
             load_settings(&dir),
             Settings {
-                mcp_server: true,
+                mcp_server: false,
                 summary_default_pending: false,
                 ..Settings::default()
             }
@@ -991,7 +998,7 @@ mod tests {
                     summary_engines: Default::default(),
                     summary_template: None,
                     summary_auto: Default::default(),
-                    mcp_server: true,
+                    mcp_server: false,
                     webhook_format: None,
                     hide_fillers: true,
                     auto_update: true,
@@ -1016,7 +1023,7 @@ mod tests {
             );
             // Kept, with only the AI apps switch added at launch (mcp R1).
             let mut kept: serde_json::Value = serde_json::from_str(&file).unwrap();
-            kept["mcpServer"] = true.into();
+            kept["mcpServer"] = false.into();
             let saved: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             assert_eq!(saved, kept, "{value}: kept");

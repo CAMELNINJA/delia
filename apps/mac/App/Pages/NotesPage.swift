@@ -194,7 +194,7 @@ private struct EmptyNotes: View {
                 // Home's Record, whose start that fails shows Home, which says why; a recording under way is a row of the list.
                 Button { recordFromIsland(recording, library: library) {} } label: { Label(S.recordStart(), systemImage: "circle.fill") }
                     .buttonStyle(PillButtonStyle(fill: hexColor(mode.accent), ink: hexColor(scheme == .dark ? mode.bg : mode.surface)))
-                    .disabled(recording.state != .idle)
+                    .disabled(recording.state != .idle || !recording.canStart)
                 Button(S.noteNew(), systemImage: "square.and.pencil") { Task { await library.newNote() } }
                     .controlSize(.large).buttonBorderShape(.capsule)
             }

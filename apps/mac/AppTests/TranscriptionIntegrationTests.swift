@@ -96,6 +96,11 @@ private struct Hello:SpeechEngine {
     let config=try JSONDecoder().decode(CaptureConfig.self,from:JSONSerialization.data(withJSONObject:json))
     let controller=RecordingController(store:store,config:config,name:"test")
     controller.allowed={[.microphone]}
+    var captureReady = false
+    controller.startAllowed = { captureReady }
+    controller.record()
+    #expect(controller.state == .idle && controller.lastID == nil && controller.notice == .setupWaiting)
+    #expect(try await store.list().notes.isEmpty)
     controller.configure={session in
         await session.useOpening {source,_,_,_ in try controllerHandle(source,sounding:true)}
     }
@@ -110,6 +115,7 @@ private struct Hello:SpeechEngine {
     // Setup's step asks for the engine; its download is suspended for the whole recording: Record, Stop and the
     // processing save go on.
     await coordinator.models.request("engine");await asked.wait()
+    captureReady = true
     controller.record();await started.wait()
     #expect(controller.state == .recording);#expect(downloads.withLock{$0}==1)
     let id=try #require(controller.lastID)
@@ -117,10 +123,40 @@ private struct Hello:SpeechEngine {
     let stopped=try await store.load(id)
     #expect(stopped.header.status == .processing && stopped.header.stopSamples != nil)
     #expect(controller.pending.map(\.id)==[id])
+    let audio = try store.folder(id).appending(path: "mic.wav")
+    let savedAudio = try Data(contentsOf: audio)
+    #expect(savedAudio.count > 44, "durable audio exists before the ASR model is ready")
     #expect(loads.withLock{$0}==0);#expect(await pool.admission.occupancy().isEmpty)
     await held.release();await transcribed.wait()
+    #expect(try Data(contentsOf: audio) == savedAudio, "transcription must not replace captured audio")
     #expect(try await store.load(id).header.status == .ready);#expect(loads.withLock{$0}>=1)
 }
+// A stale automatic start must not open a source after consent/call readiness changed while its
+// provisional note and device configuration were asynchronous. No real device is opened.
+// spec: setup R13 R22 detection R5 R6
+@MainActor @Test(.timeLimit(.minutes(1))) func withdrawnAutomaticStartDoesNotOpenAudio() async throws {
+    let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let config = try JSONDecoder().decode(CaptureConfig.self, from: Data(contentsOf: root.appending(path: "shared/config/recording.json")))
+    let store = try NoteStore(dir: dir, headerLimit: config.mac.headerLimitBytes)
+    let controller = RecordingController(store: store, config: config, name: "test")
+    controller.allowed = { [.microphone] }
+    let entered = IntegrationSignal(), released = IntegrationSignal(), finished = IntegrationSignal()
+    let openings = Mutex(0)
+    controller.configure = { _ in await entered.release(); await released.wait() }
+    controller.startSession = { _ in openings.withLock { $0 += 1 }; return false }
+    controller.didFinishStarting = { Task { await finished.release() } }
+    var allowed = true
+    controller.record(admission: { allowed })
+    await entered.wait()
+    allowed = false
+    controller.recheckPendingAdmission()
+    await released.release(); await finished.wait()
+    #expect(controller.state == .idle && controller.lastID == nil)
+    #expect(openings.withLock { $0 } == 0)
+    #expect(try await store.list().notes.allSatisfy { $0.header.isDraft })
+}
+
 // spec: setup R22 recording R22
 @MainActor @Test(.timeLimit(.minutes(1))) func launchRebuildsPendingQueue() async throws {
     let root=URL(filePath:#filePath).deletingLastPathComponent().deletingLastPathComponent()

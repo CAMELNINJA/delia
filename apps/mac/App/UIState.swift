@@ -56,6 +56,8 @@ import SwiftUI
     var tipSeen: Set<String> = []
     /// Where the welcome screen's Get started is: not clicked yet, asking for the microphone, or for the call's sound.
     var welcomeStep = WelcomeStep.intro
+    /// Launch recovery and its initial disk sweep ended successfully.
+    var captureRecovered = false
     /// Home's "Ready" has shown and faded during this launch.
     var readyFaded = false
     /// Search R3: the sidebar's field while the window shows it, and ⌘K asked for its cursor before it was there (shortcuts R7).
@@ -75,4 +77,4 @@ import SwiftUI
     var sidebarColumns = NavigationSplitViewVisibility.automatic
 }
 
-enum WelcomeStep: Equatable { case intro, microphone, callSound }
+enum WelcomeStep: Equatable { case intro, microphone, callSound, assistants, finishing }

@@ -461,18 +461,19 @@ private func savedSwitch(_ dir: DataDir) -> Bool? {
     (try? JSONSerialization.jsonObject(with: Data(contentsOf: dir.root.appending(path: "settings.json"))) as? [String: Any])?["mcpServer"] as? Bool
 }
 
-// "Let AI apps read my calls" is on at a first launch and in a file written before it (owner, 2026-11-19), saved so at
-// once, and off once saved off; one that cannot be saved changes nothing.
+// Fresh and missing settings stay off; a saved explicit true remains on until turned off. A failed save changes nothing.
 // spec: mcp R1
-@MainActor @Test(.timeLimit(.minutes(1))) func theAiAppsSwitchIsOnUntilTurnedOff() async throws {
+@MainActor @Test(.timeLimit(.minutes(1))) func theAiAppsSwitchIsOffUntilExplicitlyTurnedOn() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     let file = dir.root.appending(path: "settings.json")
-    #expect(AppSettings(dir: dir).value.mcpServer)
-    try await waitUntil { savedSwitch(dir) == true }
+    #expect(!AppSettings(dir: dir).value.mcpServer)
+    try await waitUntil { savedSwitch(dir) == false }
     try Data(#"{"version": 1, "launchAtLoginRegistered": true}"#.utf8).write(to: file)
     let older = AppSettings(dir: dir)
-    #expect(older.value.mcpServer && older.value.launchAtLoginRegistered)
-    try await waitUntil { savedSwitch(dir) == true }
+    #expect(!older.value.mcpServer && older.value.launchAtLoginRegistered)
+    try await waitUntil { savedSwitch(dir) == false }
+    try await older.update { $0.mcpServer = true }
+    #expect(AppSettings(dir: dir).value.mcpServer)
     let held = AppSettings(dir: dir, write: { _, _ in throw POSIXError(.EIO) })
     await #expect(throws: POSIXError.self) { try await held.update { $0.mcpServer = false } }
     #expect(held.value.mcpServer && AppSettings(dir: dir).value.mcpServer)
@@ -480,14 +481,13 @@ private func savedSwitch(_ dir: DataDir) -> Bool? {
     #expect(!AppSettings(dir: dir).value.mcpServer && savedSwitch(dir) == false)
 }
 
-// The helper takes only a saved true: nothing before the first launch, on once it saved the default, as Settings saves
-// it after; and after a bad file, off for both until the user turns it on.
+// The helper takes only a saved true: off on fresh launch, and off after a bad file until explicitly enabled.
 // spec: mcp R1
 @MainActor @Test(.timeLimit(.minutes(1))) func theHelperReadsTheSwitchAsSettingsSavedIt() async throws {
     let dir = try tempDir(); defer { try? FileManager.default.removeItem(at: dir.root) }
     #expect(!mcpServerOn(root: dir.root))
     let settings = AppSettings(dir: dir)
-    try await waitUntil { mcpServerOn(root: dir.root) }
+    try await waitUntil { savedSwitch(dir) == false }
     try await settings.update { $0.mcpServer = false }
     #expect(!mcpServerOn(root: dir.root))
     try await settings.update { $0.mcpServer = true }

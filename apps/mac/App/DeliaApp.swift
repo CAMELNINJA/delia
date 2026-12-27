@@ -371,7 +371,7 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
             } else if synthetic { Updates(config: updateConfig, settings: appSettings, operations: .held(), callOn: callOn, recording: recordingOn) } else { nil }
             // A meeting about to start is the island's offer too, one prompt at a time (calendar R12).
             connectHeadsUp(island, calendar: calendar, recording: recording)
-            return AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
+            let runtime = AppRuntime(gate: gate, setup: setup, permissions: permissions, recording: recording, mascot: mascot,
                               transcription: transcription, library: library, search: search, webhook: webhook, feed: feed, saver: saver, liveVisibility: liveVisibility, timings: timings,
                               island: island, ready: ready, appSettings: appSettings, shortcuts: shortcuts, retention: retention,
                               microphones: microphones, login: login, detection: detection, checkMicrophone: checkMicrophone, fillerWords: fillers.words,
@@ -382,6 +382,14 @@ struct AppConfig: Decodable { let identifier: String; let displayName: String }
                               engines: engines, templates: templates, summaries: summaries, auto: auto, launchReads: [templatesRead, collectionsRead],
                               ask: ask, aiApps: aiApps, people: people, calendar: calendar, onThisMac: onThisMac, heldOnThisMac: heldOnThisMac,
                               updates: updates, synthetic: synthetic)
+            if !checkLaunch || synthetic {
+                let ui = runtime.ui
+                recording.startAllowed = {
+                    ui.captureRecovered && appSettings.value.welcomed && (synthetic || (setup.captureChecksReady &&
+                        permissions.captureReady(recordCallSound: appSettings.value.recordCallSound)))
+                }
+            }
+            return runtime
         } catch {
             let failure = error as? StartupFailure ?? .startupFailed
             RunCheckReport.shared.fail(failure)
@@ -492,7 +500,8 @@ private struct TrayLabel: View {
             // Detection follows its saved switches; a check launch never watches the microphone (detection R6).
             connectDetection(runtime.detection, recording: runtime.recording, library: runtime.library) { [weak self] in self?.showWindow() }
             connectStopByItself(runtime.detection, recording: runtime.recording, island: runtime.island, feed: runtime.feed) // detection R5, note R25
-            followSettings(runtime.detection, settings: runtime.appSettings, allowed: !checkLaunch)
+            runtime.install(followSettings(runtime.detection, settings: runtime.appSettings, allowed: !checkLaunch,
+                ready: { runtime.recording.canStart }, recordingActive: { runtime.recording.state != .idle }))
         }
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "DeliaInstanceCheck") {
@@ -524,6 +533,7 @@ private struct TrayLabel: View {
                 let alert = NSAlert(); alert.messageText = S.appName(); alert.informativeText = S.errorStartFailed()
                 alert.runModal(); NSApp.terminate(nil); return
             }
+            runtime.ui.captureRecovered = true
             // One listing, after recovery saved its notes; the automatic summary goes once it and the templates' and the
             // collections' reads have ended (summary R24).
             // A click on a ready notification that launched Delia opens its note once the notes are listed (recording R44).

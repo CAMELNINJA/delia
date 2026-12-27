@@ -30,10 +30,19 @@ import Testing
     #expect(ui.welcomeStep == .intro)
     await getStarted(ui, ask: { source in
         asked.append((source, ui.welcomeStep))
-        if source == .microphone { await getStarted(ui, ask: { _ in asked.append((.system, .intro)) }, finish: { finished += 10 }) }
-    }, finish: { finished += 1 })
+        if source == .microphone { await getStarted(ui, ask: { _ in asked.append((.system, .intro)) }) }
+    })
     #expect(asked.map(\.0) == [.microphone, .system] && asked.map(\.1) == [.microphone, .callSound])
-    #expect(finished == 1)
+    #expect(ui.welcomeStep == .assistants && finished == 0)
+    finishWelcomeChoice(ui, finish: { finished += 1 })
+    finishWelcomeChoice(ui, finish: { finished += 10 }, open: { finished += 100 })
+    #expect(finished == 1 && ui.welcomeStep == .finishing)
+    let another = UIState()
+    await getStarted(another, ask: { _ in })
+    var opened = 0
+    finishWelcomeChoice(another, finish: { finished += 1 }, open: { opened += 1 })
+    finishWelcomeChoice(another, finish: { finished += 10 }, open: { opened += 10 })
+    #expect(finished == 2 && opened == 1)
 }
 
 private func steps(_ states: [String: StepState]) -> [(String, StepState)] {

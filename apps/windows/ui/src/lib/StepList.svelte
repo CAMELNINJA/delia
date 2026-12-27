@@ -5,6 +5,7 @@
   import { actionLabel, actions, shownState, stateLabel, stepName } from "./setup.ts";
   import type { Action, StepView } from "./setup.ts";
   import { S } from "./strings.ts";
+  import AssistantsInvitation from "../components/AssistantsInvitation.svelte";
 
   let {
     steps,
@@ -15,23 +16,27 @@
 
 <ul>
   {#each steps as step (step.id)}
-    <li class:failed={step.state === "failed"}>
-      <div class="row">
-        <span class="name">{stepName(step.id)}</span>
-        <span class="state" class:done={shownState(step) === "done"}>{stateLabel(shownState(step))}</span>
-        {#if shownState(step) === "running" && step.progress !== null}
-          {@const percent = Math.round(step.progress * 100)}
-          {@const text = S.unitPercent(String(percent))}
-          <span class="state" {...progressbar(stepName(step.id), percent, 100, text)}>{text}</span>
+    {#if step.id === "ai-assistants" && step.state === "waitingForUser"}
+      <li class="optional"><AssistantsInvitation /></li>
+    {:else}
+      <li class:failed={step.state === "failed"}>
+        <div class="row">
+          <span class="name">{stepName(step.id)}</span>
+          <span class="state" class:done={shownState(step) === "done"}>{stateLabel(shownState(step))}</span>
+          {#if shownState(step) === "running" && step.progress !== null}
+            {@const percent = Math.round(step.progress * 100)}
+            {@const text = S.unitPercent(String(percent))}
+            <span class="state" {...progressbar(stepName(step.id), percent, 100, text)}>{text}</span>
+          {/if}
+          {#each actions(step, micDenied) as action (action)}
+            <button onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button>
+          {/each}
+        </div>
+        {#if step.reason}
+          <p class="reason">{step.reason}</p>
         {/if}
-        {#each actions(step, micDenied) as action (action)}
-          <button onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button>
-        {/each}
-      </div>
-      {#if step.reason}
-        <p class="reason">{step.reason}</p>
-      {/if}
-    </li>
+      </li>
+    {/if}
   {/each}
 </ul>
 
@@ -48,6 +53,11 @@
     border: 1px solid var(--stroke-card);
     border-radius: var(--radius-control);
     background: var(--fill-card);
+  }
+  li.optional {
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
   li.failed {
     border-color: var(--delia-danger);

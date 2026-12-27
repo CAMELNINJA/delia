@@ -1,7 +1,7 @@
 // spec: setup R8
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actions, failed, newest, progress, shownState, summary } from "../src/lib/setup.ts";
+import { actions, assistantInvitation, captureChecksPending, failed, newest, progress, shownState, summary, technicalProgress } from "../src/lib/setup.ts";
 import type { StepState, StepView } from "../src/lib/setup.ts";
 
 const ALL: StepState[] = ["pending", "running", "waitingForUser", "done", "failed", "skipped"];
@@ -82,4 +82,26 @@ test("the engine's done step shows the download of the set that replaces its ear
   for (const state of ALL) {
     assert.equal(shownState(step("a", state)), state, state);
   }
+});
+
+// spec: setup R13. The optional assistant offer is not a recording readiness condition.
+test("the invitation follows its own state even while models download", () => {
+  const model = step("model-parakeet", "running");
+  for (const state of ALL) {
+    const steps = [model, step("ai-assistants", state)];
+    assert.equal(assistantInvitation(steps), state === "waitingForUser");
+    assert.equal(captureChecksPending(steps), false);
+  }
+  assert.equal(assistantInvitation([]), false);
+  assert.equal(captureChecksPending([step("mic-test", "running"), model]), true);
+  assert.equal(captureChecksPending([step("disk-space", "pending")]), true);
+  assert.equal(captureChecksPending([step("system-audio-test", "done"), model]), false);
+});
+
+test("technical setup is ready when only the optional assistant invitation remains", () => {
+  const steps = [step("mic-test", "done"), step("ai-assistants", "waitingForUser")];
+  assert.equal(progress(steps).complete, false);
+  assert.deepEqual(technicalProgress(steps), { done: 1, total: 1, complete: true });
+  assert.deepEqual(summary(steps, false), { kind: "ready" });
+  assert.equal(assistantInvitation(steps), true);
 });

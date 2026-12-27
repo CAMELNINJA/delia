@@ -12,6 +12,8 @@
 // `--assistants` checks the AI assistants routes on the test launch instead of Notes (mcp R1). It only reads the
 // access switch and navigates; it never clicks Connect, Copy or the switch itself.
 //   node scripts/ui-check.mjs --port 9333 --assistants --shot _prive/assistants.png
+// Add `--first-run` on a fresh disposable profile to check invitation visibility and sharing off without answering
+// the invitation or touching any app configuration.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -30,7 +32,7 @@ function args() {
   return out;
 }
 
-const { port, note, line, "line-file": lineFile, shot, selected, assistants } = args();
+const { port, note, line, "line-file": lineFile, shot, selected, assistants, "first-run": firstRun } = args();
 let waitedFor = line;
 if (lineFile !== undefined) {
   const whole = await readFile(lineFile, { encoding: "utf-8" });
@@ -112,13 +114,30 @@ if (assistants) {
     && document.querySelector("main .access-status") !== null
     && document.querySelectorAll("main .apps > li").length === 5
     && document.querySelector("main input[role=switch]")?.disabled === false`;
+  if (firstRun) {
+    await until(
+      'location.hash === "#notes" && document.querySelectorAll("main .invitation .actions button").length === 2',
+      "The first-run draft did not show the optional assistant invitation",
+    );
+  }
   await click('[data-page="home"]');
-  await click(homeLink);
-  await until(ready, "Home's AI assistants route did not open its setup page");
+  if (firstRun) {
+    await until('document.querySelectorAll("main .invitation .actions button").length === 2', "Home did not show the optional assistant invitation");
+    await click('[data-page="setup"]');
+    await until('location.hash === "#setup" && document.querySelectorAll("main .invitation .actions button").length === 2', "Setup did not show the optional assistant invitation");
+    await click(nav);
+  } else {
+    await click(homeLink);
+  }
+  await until(ready, "The AI assistants route did not open its setup page");
   const initial = await send("Runtime.evaluate", {
     expression: 'document.querySelector("main input[role=switch]").checked',
     returnByValue: true,
   });
+  if (firstRun && initial.result.result.value !== false) {
+    console.error("A fresh profile did not start with sharing off");
+    process.exit(1);
+  }
   const preserved = `(${ready}) && document.querySelector("main input[role=switch]").checked === ${initial.result.result.value}`;
   await click('[data-page="settings"]');
   await until('location.hash === "#settings" && !document.querySelector("main .apps")', "Settings still has a second AI apps setup");
@@ -131,7 +150,8 @@ if (assistants) {
   await mkdir(dirname(shot), { recursive: true });
   await writeFile(shot, Buffer.from(screenshot.result.data, "base64"));
   socket.close();
-  console.log(`ui-check: all three AI assistants routes shown, access unchanged, screenshot at ${shot}`);
+  const result = firstRun ? "initial draft, Home and Setup invitation shown; access off and unchanged" : "all three AI assistants routes shown, access unchanged";
+  console.log(`ui-check: ${result}, screenshot at ${shot}`);
   process.exit(0);
 }
 const noteButton = `[data-note-id="${note}"]`;
