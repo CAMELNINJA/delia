@@ -937,6 +937,62 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn settings_pill_mode() -> String {
+        let en = "Floating toolbar visibility";
+        let ru = "Видимость плавающей панели";
+        let es = "Visibilidad de la barra flotante";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_pill_always() -> String {
+        let en = "Always visible";
+        let ru = "Всегда видна";
+        let es = "Siempre visible";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_pill_calls() -> String {
+        let en = "Only call offers";
+        let ru = "Только предложения записи звонков";
+        let es = "Solo avisos de llamadas";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_pill_hidden() -> String {
+        let en = "Never show (no visual call offers)";
+        let ru = "Не показывать (без предложений записи)";
+        let es = "No mostrar (sin avisos visuales)";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_pill_mode_detail() -> String {
+        let en = "Only call offers hides the toolbar except for a short offer when a meeting is detected or a calendar reminder is due. Never show suppresses visual call offers. Recording stays visible in the tray; detection and automatic recording are unchanged.";
+        let ru = "В режиме предложений панель скрыта и кратко появляется при обнаружении встречи или напоминании календаря. Режим «Не показывать» отключает визуальные предложения записи. Запись остаётся видна в трее; обнаружение и автоматическая запись не меняются.";
+        let es = "El modo de avisos oculta la barra salvo un aviso breve al detectar una reunión o al vencer un recordatorio del calendario. No mostrar suprime los avisos visuales. La grabación sigue visible en la bandeja; no cambia la detección ni la grabación automática.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn settings_pill_windows_only() -> String {
+        let en = "Call-only toolbar offers are available on Windows.";
+        let ru = "Панель только для предложений звонков доступна в Windows.";
+        let es = "Los avisos de llamada en la barra están disponibles en Windows.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn tray_pill_hide() -> String {
+        let en = "Hide toolbar (keep call offers)";
+        let ru = "Скрыть панель (оставить предложения звонков)";
+        let es = "Ocultar barra (conservar avisos de llamadas)";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn tray_pill_show() -> String {
+        let en = "Show toolbar";
+        let ru = "Показать панель";
+        let es = "Mostrar barra";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn settings_pill() -> String {
         let en = if cfg!(target_os = "linux") { "Show the floating recording panel" } else { "Show the floating toolbar at the right edge of the screen" };
         let ru = if cfg!(target_os = "linux") { "Показывать плавающую панель записи" } else { "Показывать плавающую панель у правого края экрана" };
