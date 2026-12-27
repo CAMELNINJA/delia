@@ -194,6 +194,10 @@ enum Entry {
         device: Option<String>,
         paused: bool,
     },
+    #[cfg(windows)]
+    Pill {
+        show: bool,
+    },
     Separator,
 }
 
@@ -239,6 +243,22 @@ fn menu(status: &RecorderStatus, last_note: bool) -> Vec<Entry> {
     entries
 }
 
+/// Windows only: right-click can hide the always-on pill while retaining future call offers,
+/// or restore its permanent presentation. The recorder's entries are untouched.
+#[cfg(windows)]
+fn with_pill(mut entries: Vec<Entry>, mode: delia_store::settings::PillMode) -> Vec<Entry> {
+    use delia_store::settings::PillMode;
+    // Put the explicit action before Quit's last separator, leaving recording status and controls first.
+    let at = entries.len().saturating_sub(2);
+    entries.insert(
+        at,
+        Entry::Pill {
+            show: mode != PillMode::Always,
+        },
+    );
+    entries
+}
+
 /// The last note (R37): the newest note of the list (note R7) that is not a draft.
 fn last_note(notes: &[NoteHeader]) -> Option<String> {
     notes
@@ -279,6 +299,10 @@ fn label(entry: &Entry) -> String {
             };
             s::tray_source(&name, &state)
         }
+        #[cfg(windows)]
+        Entry::Pill { show: true } => s::tray_pill_show(),
+        #[cfg(windows)]
+        Entry::Pill { show: false } => s::tray_pill_hide(),
         Entry::Separator => String::new(),
     }
 }
@@ -314,6 +338,8 @@ fn texts(entries: &[Entry], shortcut: Option<&str>) -> Vec<String> {
                     _ => keyed,
                 }
             }
+            #[cfg(windows)]
+            Entry::Pill { .. } => with_key(&text, &mut taken),
             _ => text.replace('&', "&&"),
         };
     }
@@ -359,6 +385,10 @@ fn key(entry: &Entry) -> &'static str {
             kind: SourceKind::System,
             ..
         } => "system",
+        #[cfg(windows)]
+        Entry::Pill { show: true } => "pillShow",
+        #[cfg(windows)]
+        Entry::Pill { show: false } => "pillHide",
         Entry::Separator => "separator",
     }
 }
@@ -400,6 +430,20 @@ pub fn create(app: &App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
+            #[cfg(windows)]
+            if let Some(mode) = match event.id().as_ref() {
+                "pillShow" => Some(delia_store::settings::PillMode::Always),
+                "pillHide" => Some(delia_store::settings::PillMode::Calls),
+                _ => None,
+            } {
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = crate::island::set_mode(&app, mode) {
+                        crate::error_dialog(&error);
+                    }
+                });
+                return;
+            }
             if let Some(command) = Command::ALL
                 .into_iter()
                 .find(|command| command.id() == event.id().as_ref())
@@ -503,6 +547,15 @@ fn apply(app: &AppHandle, tray: &Tray, shown: &mut Shown) -> tauri::Result<()> {
     let (status, last) = tray.state.lock().unwrap().clone();
     let recording = status.recording.is_some();
     let entries = menu(&status, last.is_some());
+    #[cfg(windows)]
+    let entries = with_pill(
+        entries,
+        app.state::<NotesState>()
+            .settings
+            .lock()
+            .unwrap()
+            .pill_mode(),
+    );
     let shortcut = tray.shortcut.lock().unwrap().clone();
     let texts = texts(&entries, shortcut.as_deref());
     if entries.iter().map(key).eq(shown.entries.iter().map(key)) {
@@ -535,6 +588,14 @@ fn apply(app: &AppHandle, tray: &Tray, shown: &mut Shown) -> tauri::Result<()> {
                     command.id(),
                     text,
                     *enabled,
+                    None::<&str>,
+                )?)?,
+                #[cfg(windows)]
+                Entry::Pill { .. } => tray.menu.append(&MenuItem::with_id(
+                    app,
+                    key(entry),
+                    text,
+                    true,
                     None::<&str>,
                 )?)?,
                 // A line that only tells is disabled: it reads, and does nothing.
@@ -738,6 +799,23 @@ mod tests {
                 case["menu"],
                 "{name}"
             );
+            #[cfg(windows)]
+            for mode in [
+                delia_store::settings::PillMode::Always,
+                delia_store::settings::PillMode::Calls,
+                delia_store::settings::PillMode::Hidden,
+            ] {
+                let mut presented = super::with_pill(entries.clone(), mode);
+                let index = presented.len() - 3;
+                assert_eq!(
+                    presented.remove(index),
+                    Entry::Pill {
+                        show: mode != delia_store::settings::PillMode::Always
+                    },
+                    "{name}"
+                );
+                assert_eq!(presented, entries, "recording controls stay unchanged");
+            }
         }
     }
 

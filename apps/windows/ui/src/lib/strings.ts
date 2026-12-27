@@ -784,6 +784,54 @@ export const S = {
     const es = linux ? "El escritorio ha desactivado Delia al iniciar sesión. Activa su entrada en las aplicaciones de inicio." : "Delia está desactivada en las aplicaciones de inicio de Windows. Actívala en Configuración de Windows → Aplicaciones → Inicio.";
     return pick(en, ru, es);
   },
+  settingsPillMode(): string {
+    const en = "Floating toolbar visibility";
+    const ru = "Видимость плавающей панели";
+    const es = "Visibilidad de la barra flotante";
+    return pick(en, ru, es);
+  },
+  settingsPillAlways(): string {
+    const en = "Always visible";
+    const ru = "Всегда видна";
+    const es = "Siempre visible";
+    return pick(en, ru, es);
+  },
+  settingsPillCalls(): string {
+    const en = "Only call offers";
+    const ru = "Только предложения записи звонков";
+    const es = "Solo avisos de llamadas";
+    return pick(en, ru, es);
+  },
+  settingsPillHidden(): string {
+    const en = "Never show (no visual call offers)";
+    const ru = "Не показывать (без предложений записи)";
+    const es = "No mostrar (sin avisos visuales)";
+    return pick(en, ru, es);
+  },
+  settingsPillModeDetail(): string {
+    const en = "Only call offers hides the toolbar except for a short offer when a meeting is detected or a calendar reminder is due. Never show suppresses visual call offers. Recording stays visible in the tray; detection and automatic recording are unchanged.";
+    const ru = "В режиме предложений панель скрыта и кратко появляется при обнаружении встречи или напоминании календаря. Режим «Не показывать» отключает визуальные предложения записи. Запись остаётся видна в трее; обнаружение и автоматическая запись не меняются.";
+    const es = "El modo de avisos oculta la barra salvo un aviso breve al detectar una reunión o al vencer un recordatorio del calendario. No mostrar suprime los avisos visuales. La grabación sigue visible en la bandeja; no cambia la detección ni la grabación automática.";
+    return pick(en, ru, es);
+  },
+  settingsPillWindowsOnly(): string {
+    const en = "Call-only toolbar offers are available on Windows.";
+    const ru = "Панель только для предложений звонков доступна в Windows.";
+    const es = "Los avisos de llamada en la barra están disponibles en Windows.";
+    return pick(en, ru, es);
+  },
+  trayPillHide(): string {
+    const en = "Hide toolbar (keep call offers)";
+    const ru = "Скрыть панель (оставить предложения звонков)";
+    const es = "Ocultar barra (conservar avisos de llamadas)";
+    return pick(en, ru, es);
+  },
+  trayPillShow(): string {
+    const en = "Show toolbar";
+    const ru = "Показать панель";
+    const es = "Mostrar barra";
+    return pick(en, ru, es);
+  },
   settingsPill(): string {
     const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
     const en = linux ? "Show the floating recording panel" : "Show the floating toolbar at the right edge of the screen";

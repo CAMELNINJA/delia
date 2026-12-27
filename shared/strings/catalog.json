@@ -1034,6 +1034,70 @@
         "es": "El escritorio ha desactivado Delia al iniciar sesión. Activa su entrada en las aplicaciones de inicio."
       }
     },
+    "settings.pill-mode": {
+      "en": "Floating toolbar visibility",
+      "ru": "Видимость плавающей панели",
+      "es": "Visibilidad de la barra flotante",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.pill-always": {
+      "en": "Always visible",
+      "ru": "Всегда видна",
+      "es": "Siempre visible",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.pill-calls": {
+      "en": "Only call offers",
+      "ru": "Только предложения записи звонков",
+      "es": "Solo avisos de llamadas",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.pill-hidden": {
+      "en": "Never show (no visual call offers)",
+      "ru": "Не показывать (без предложений записи)",
+      "es": "No mostrar (sin avisos visuales)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.pill-mode-detail": {
+      "en": "Only call offers hides the toolbar except for a short offer when a meeting is detected or a calendar reminder is due. Never show suppresses visual call offers. Recording stays visible in the tray; detection and automatic recording are unchanged.",
+      "ru": "В режиме предложений панель скрыта и кратко появляется при обнаружении встречи или напоминании календаря. Режим «Не показывать» отключает визуальные предложения записи. Запись остаётся видна в трее; обнаружение и автоматическая запись не меняются.",
+      "es": "El modo de avisos oculta la barra salvo un aviso breve al detectar una reunión o al vencer un recordatorio del calendario. No mostrar suprime los avisos visuales. La grabación sigue visible en la bandeja; no cambia la detección ni la grabación automática.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "settings.pill-windows-only": {
+      "en": "Call-only toolbar offers are available on Windows.",
+      "ru": "Панель только для предложений звонков доступна в Windows.",
+      "es": "Los avisos de llamada en la barra están disponibles en Windows.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "tray.pill-hide": {
+      "en": "Hide toolbar (keep call offers)",
+      "ru": "Скрыть панель (оставить предложения звонков)",
+      "es": "Ocultar barra (conservar avisos de llamadas)",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "tray.pill-show": {
+      "en": "Show toolbar",
+      "ru": "Показать панель",
+      "es": "Mostrar barra",
+      "platforms": [
+        "windows"
+      ]
+    },
     "settings.pill": {
       "en": "Show the floating toolbar at the right edge of the screen",
       "ru": "Показывать плавающую панель у правого края экрана",

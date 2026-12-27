@@ -95,7 +95,9 @@
   // Stops listening for the window losing the focus, which ends a recording (R5).
   let stopBlur = () => {};
   // Whether the floating pill shows (recording R40); null until read.
-  let pill = $state<boolean | null>(null);
+  type PillMode = "always" | "calls" | "hidden";
+  const linux = (globalThis as { deliaPlatform?: string }).deliaPlatform === "linux";
+  let pill = $state<PillMode | null>(null);
   let pillError = $state<string | null>(null);
   // Whether the computer's sound is recorded (recording R41); null until read.
   let callSound = $state<boolean | null>(null);
@@ -118,15 +120,15 @@
   // R40: the pill appears or goes at once. Changes are saved in the order clicked, and the switch then shows what is
   // saved; a choice that could not be saved is shown.
   const pillSaved = pillSwitch(
-    () => invoke<boolean>("pill_get"),
-    (on) => invoke("pill_set", { on }),
+    () => invoke<PillMode>("pill_mode_get"),
+    (mode) => invoke("pill_mode_set", { mode }),
     (on) => (pill = on),
     (e) => (pillError = e),
   );
 
-  function switchPill(on: boolean) {
+  function switchPill(mode: PillMode) {
     pillError = null;
-    void pillSaved.change(on);
+    void pillSaved.change(mode);
   }
 
   // R41: saved in the order clicked, as the pill's switch is; a recording closes or opens the computer's sound at its
@@ -298,7 +300,14 @@
     });
     void loadShortcut();
     let gone = false;
+    let stopPillMode = () => {};
+    if (!linux) {
+      void listen("pill-mode-changed", () => { if (!gone) void pillSaved.refresh(); }).then((stop) => {
+        if (gone) stop(); else stopPillMode = stop;
+      }).catch(() => {});
+    }
     const refresh = () => {
+      void pillSaved.refresh();
       followed?.refresh();
       if (!capturing) {
         void loadShortcut();
@@ -319,6 +328,7 @@
     window.addEventListener("focus", refresh);
     return () => {
       gone = true;
+      stopPillMode();
       leaveTheme();
       leaveLanguage();
       window.removeEventListener("focus", refresh);
@@ -408,16 +418,29 @@
     {/if}
   </div>
   <div class="card">
-    <label>
-      <input
-        type="checkbox"
-        role="switch"
-        checked={pill === true}
-        disabled={pill === null}
-        onchange={(event) => switchPill(event.currentTarget.checked)}
-      />
-      {S.settingsPill()}
-    </label>
+    {#if linux}
+      <label>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={pill === "always"}
+          disabled={pill === null}
+          onchange={(event) => switchPill(event.currentTarget.checked ? "always" : "hidden")}
+        />
+        {S.settingsPill()}
+      </label>
+    {:else}
+      <label>
+        {S.settingsPillMode()}
+        <select value={pill ?? ""} disabled={pill === null}
+          onchange={(event) => switchPill(event.currentTarget.value as PillMode)}>
+          <option value="always">{S.settingsPillAlways()}</option>
+          <option value="calls">{S.settingsPillCalls()}</option>
+          <option value="hidden">{S.settingsPillHidden()}</option>
+        </select>
+      </label>
+      <p class="detail">{S.settingsPillModeDetail()}</p>
+    {/if}
     {#if pillError}
       <p class="error" role="alert">{pillError}</p>
     {/if}

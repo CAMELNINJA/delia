@@ -324,18 +324,50 @@ pub(crate) fn quit() {
 }
 
 #[tauri::command(async)]
+pub fn pill_mode_get(state: tauri::State<NotesState>) -> delia_store::settings::PillMode {
+    use delia_store::settings::PillMode;
+    if state.settings.lock().unwrap().show_pill {
+        PillMode::Always
+    } else {
+        PillMode::Hidden
+    }
+}
+
+#[tauri::command(async)]
+pub fn pill_mode_set(
+    app: AppHandle,
+    state: tauri::State<NotesState>,
+    mode: delia_store::settings::PillMode,
+) -> Result<(), String> {
+    use delia_store::settings::PillMode;
+    // Linux retains the existing two modes; its UI never offers Windows' Calls mode.
+    if mode == PillMode::Calls {
+        return Err(s::settings_pill_windows_only());
+    }
+    set_pill(&app, &state, mode == PillMode::Always)
+}
+
+#[tauri::command(async)]
 pub fn pill_get(state: tauri::State<NotesState>) -> bool {
     state.settings.lock().unwrap().show_pill
 }
 
 #[tauri::command(async)]
 pub fn pill_set(app: AppHandle, state: tauri::State<NotesState>, on: bool) -> Result<(), String> {
+    set_pill(&app, &state, on)
+}
+
+fn set_pill(app: &AppHandle, state: &NotesState, on: bool) -> Result<(), String> {
     let mut settings = state.settings.lock().unwrap();
     let mut changed = settings.clone();
-    changed.show_pill = on;
+    changed.set_pill_mode(if on {
+        delia_store::settings::PillMode::Always
+    } else {
+        delia_store::settings::PillMode::Hidden
+    });
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     *settings = changed;
     drop(settings);
-    update(&app);
+    update(app);
     Ok(())
 }
