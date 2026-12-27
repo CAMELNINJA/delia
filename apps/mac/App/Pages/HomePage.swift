@@ -3,17 +3,28 @@ import DeliaCore
 import SwiftUI
 
 /// Home (Mac design 6, 12): at most one problem card, the mascot, one big Record button with the shortcut and the
-/// microphone under it, one quiet line while Delia gets ready, today's meetings while macOS allows the calendar (calendar
+/// microphone under it, one quiet line while Delia gets ready, a quiet AI assistant setup link, today's meetings while macOS allows the calendar (calendar
 /// R11), the five newest notes, and once a call is ready Ask about your calls (ask R3). Never a step list. Its first showing
 /// after setup, with nothing else in the way, asks macOS for the calendar, once (calendar R9).
 struct HomePage: View {
     let runtime: AppRuntime
     let library: NotesLibrary
+    @Environment(\.openSettings) private var openSettings
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
                 ProblemCard(runtime: runtime).padding(.bottom, 8)
                 Recorder(runtime: runtime, library: library).padding(.top, 16)
+                VStack(spacing: 4) {
+                    Button { runtime.ui.openAiAppsSettings(openSettings) } label: {
+                        Label(S.mcpOpenAssistants(), systemImage: "link")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("assistant-entry-home")
+                    Text(S.mcpAssistantsIntro()).font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 24)
                 MeetingsView(runtime: runtime)
                 RecentNotes(library: library, recording: runtime.feed.summary?.noteID, transcription: runtime.transcription).padding(.top, 40)
                 // Ask R3, Ruling 11: only once the library holds a ready call, so a new user's Home stays as it is.

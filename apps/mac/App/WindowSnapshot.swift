@@ -65,8 +65,8 @@ struct AccessibilityNode: Equatable {
 
 /// Presses the first element labelled `label`, after the first node labelled or reading `after` when one is given, through
 /// its own accessibility action, as VoiceOver would; false when there is none. No event is posted.
-@MainActor func pressAccessibilityElement(_ window: NSWindow, label: String, after: String? = nil) -> Bool {
-    guard let target = accessibilityElement(window, label: label, after: after, where: { $0.responds(to: NSSelectorFromString("accessibilityPerformPress")) }) else {
+@MainActor func pressAccessibilityElement(_ window: NSWindow, label: String, after: String? = nil, identifier: String? = nil) -> Bool {
+    guard let target = accessibilityElement(window, label: label, after: after, identifier: identifier, where: { $0.responds(to: NSSelectorFromString("accessibilityPerformPress")) }) else {
         return false
     }
     _ = target.perform(NSSelectorFromString("accessibilityPerformPress")) // it returns a BOOL, never an object to read
@@ -83,12 +83,13 @@ struct AccessibilityNode: Equatable {
     return true
 }
 /// The first element labelled `label` that `take` accepts, after the first node labelled or reading `after` when one is given.
-@MainActor private func accessibilityElement(_ window: NSWindow, label: String, role: String? = nil, after: String?,
+@MainActor private func accessibilityElement(_ window: NSWindow, label: String, role: String? = nil, after: String?, identifier: String? = nil,
                                              where take: (NSObject) -> Bool = { _ in true }) -> NSObject? {
     var target: NSObject?, past = after == nil
     _ = accessibilityNodes(window, descend: { $0.role != "AXOutline" }, stop: { found, node in
         if !past { past = found.label == after || found.value == after; return false }
-        guard found.label == label, role.map({ found.role == $0 }) ?? true, take(node) else { return false }
+        guard found.label == label, role.map({ found.role == $0 }) ?? true,
+              identifier.map({ found.identifier == $0 }) ?? true, take(node) else { return false }
         target = node; return true
     })
     return target

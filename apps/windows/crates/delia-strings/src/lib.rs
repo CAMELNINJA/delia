@@ -1497,6 +1497,62 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn mcp_open_assistants() -> String {
+        let en = "Connect AI assistants";
+        let ru = "Подключить ИИ-помощников";
+        let es = "Conectar asistentes de IA";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_assistants_intro() -> String {
+        let en = "Use your saved meeting notes in Claude Code, Codex and other AI apps.";
+        let ru = "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях.";
+        let es = "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_access_on() -> String {
+        let en = "Saved call access: On";
+        let ru = "Доступ к сохранённым звонкам: включён";
+        let es = "Acceso a llamadas guardadas: activado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_access_off() -> String {
+        let en = "Saved call access: Off";
+        let ru = "Доступ к сохранённым звонкам: выключен";
+        let es = "Acceso a llamadas guardadas: desactivado";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_read_only_scope() -> String {
+        let en = "Connected apps can read all ready saved calls, but cannot edit notes or read audio.";
+        let ru = "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио.";
+        let es = "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_revoke_detail() -> String {
+        let en = "Turning access off stops future reads but cannot recall copies already read.";
+        let ru = "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии.";
+        let es = "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_setup_enables_access() -> String {
+        let en = "Connect and Copy turn access on if it is off.";
+        let ru = "Подключение и копирование включают доступ, если он выключен.";
+        let es = "Conectar y Copiar activan el acceso si está desactivado.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn mcp_separate_summary_engine() -> String {
+        let en = "Connecting AI apps is separate from Delia's summary engine.";
+        let ru = "Подключение ИИ-приложений не связано с движком резюме Delia.";
+        let es = "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn mcp_heading() -> String {
         let en = "AI apps";
         let ru = "ИИ-приложения";
@@ -1508,13 +1564,6 @@ pub mod s {
         let en = "Let AI apps read my calls";
         let ru = "Разрешить ИИ-приложениям читать мои звонки";
         let es = "Permitir que las aplicaciones de IA lean mis llamadas";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn mcp_detail() -> String {
-        let en = "AI apps on this computer, such as Claude Code, can list, search and read your saved calls through Delia's MCP server.";
-        let ru = "ИИ-приложения на этом компьютере, например Claude Code, смогут через MCP-сервер Delia видеть список ваших звонков, искать в них и читать их.";
-        let es = "Las aplicaciones de IA de esta computadora, como Claude Code, pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas a través del servidor MCP de Delia.";
         pick(en, ru, es).to_string()
     }
 

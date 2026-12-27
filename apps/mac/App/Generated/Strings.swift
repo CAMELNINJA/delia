@@ -1152,6 +1152,62 @@ enum S {
         return fill(pick(en, ru, es), [a0])
     }
 
+    static func mcpOpenAssistants() -> String {
+        let en = "Connect AI assistants"
+        let ru = "Подключить ИИ-помощников"
+        let es = "Conectar asistentes de IA"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAssistantsIntro() -> String {
+        let en = "Use your saved meeting notes in Claude Code, Codex and other AI apps."
+        let ru = "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях."
+        let es = "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA."
+        return pick(en, ru, es)
+    }
+
+    static func mcpAccessOn() -> String {
+        let en = "Saved call access: On"
+        let ru = "Доступ к сохранённым звонкам: включён"
+        let es = "Acceso a llamadas guardadas: activado"
+        return pick(en, ru, es)
+    }
+
+    static func mcpAccessOff() -> String {
+        let en = "Saved call access: Off"
+        let ru = "Доступ к сохранённым звонкам: выключен"
+        let es = "Acceso a llamadas guardadas: desactivado"
+        return pick(en, ru, es)
+    }
+
+    static func mcpReadOnlyScope() -> String {
+        let en = "Connected apps can read all ready saved calls, but cannot edit notes or read audio."
+        let ru = "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио."
+        let es = "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio."
+        return pick(en, ru, es)
+    }
+
+    static func mcpRevokeDetail() -> String {
+        let en = "Turning access off stops future reads but cannot recall copies already read."
+        let ru = "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии."
+        let es = "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas."
+        return pick(en, ru, es)
+    }
+
+    static func mcpSetupEnablesAccess() -> String {
+        let en = "Connect and Copy turn access on if it is off."
+        let ru = "Подключение и копирование включают доступ, если он выключен."
+        let es = "Conectar y Copiar activan el acceso si está desactivado."
+        return pick(en, ru, es)
+    }
+
+    static func mcpSeparateSummaryEngine() -> String {
+        let en = "Connecting AI apps is separate from Delia's summary engine."
+        let ru = "Подключение ИИ-приложений не связано с движком резюме Delia."
+        let es = "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia."
+        return pick(en, ru, es)
+    }
+
     static func mcpHeading() -> String {
         let en = "AI apps"
         let ru = "ИИ-приложения"

@@ -17,7 +17,18 @@ struct SettingsPage: View {
     /// Summaries' address, AI and key as typed and not saved, for as long as Settings shows.
     @State private var summaryDrafts = SummaryDrafts()
     var body: some View {
-        ScrollViewReader { scroller in form(scroller) }
+        ScrollViewReader { scroller in
+            form(scroller)
+                .onChange(of: runtime.ui.aiAppsSettingsRequested, initial: true) { _, requested in
+                    guard requested else { return }
+                    Task {
+                        await Task.yield()
+                        guard runtime.ui.aiAppsSettingsRequested else { return }
+                        scroller.scrollTo(AiAppsSection.id, anchor: .top)
+                        runtime.ui.aiAppsSettingsRequested = false
+                    }
+                }
+        }
     }
     private func form(_ scroller: ScrollViewProxy) -> some View {
         Form {
@@ -51,7 +62,7 @@ struct SettingsPage: View {
             WebhookSection(runtime: runtime)
             SummariesSection(runtime: runtime, drafts: summaryDrafts)
             TemplatesSection(runtime: runtime)
-            AiAppsSection(apps: runtime.aiApps, work: runtime.settingsWork)
+            AiAppsSection(apps: runtime.aiApps, work: runtime.settingsWork).id(AiAppsSection.id)
             FillersSection(runtime: runtime)
             VocabularySection(vocabulary: runtime.vocabulary, work: runtime.settingsWork)
             CollectionsSection(collections: runtime.collections, templates: runtime.templates)
@@ -68,7 +79,10 @@ struct SettingsPage: View {
             }
             LaunchAtLoginSection(login: runtime.login, work: runtime.settingsWork, ready: ReadyNotificationRows(runtime: runtime))
             // Opened by itself for a failed step, it is scrolled into view, as Settings is taller than a laptop's screen.
-            Troubleshooting(setup: runtime.setup) { Task { await Task.yield(); scroller.scrollTo(Troubleshooting.id, anchor: .top) } }
+            Troubleshooting(setup: runtime.setup) {
+                guard !runtime.ui.aiAppsSettingsRequested else { return }
+                Task { await Task.yield(); if !runtime.ui.aiAppsSettingsRequested { scroller.scrollTo(Troubleshooting.id, anchor: .top) } }
+            }
         }
         .formStyle(.grouped)
         // Delete collection asks once (collections R6); its notes stay, in no collection.

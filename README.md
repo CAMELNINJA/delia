@@ -71,6 +71,13 @@ default; other engines are optional.
 to transcribe its audio. Export a note as Markdown, a simple text format you
 can keep with your other notes.
 
+**Use your notes with another AI assistant.** Choose Connect AI assistants in
+the sidebar to find Claude Code, Codex, Claude, Cursor and VS Code. On Windows
+and Linux the same page is available from Home and Settings › Sharing; on the
+Mac the sidebar or Home opens Settings › AI apps. The local helper can read all ready saved calls,
+but cannot edit notes or read audio. Connected apps may send the text to their
+own AI provider; turn off saved call access to prevent future helper reads.
+
 **Know what is coming.** Connect a supported calendar to see meeting details
 and prepare a brief from relevant earlier conversations. Calendar setup and
 meeting detection depend on your platform.

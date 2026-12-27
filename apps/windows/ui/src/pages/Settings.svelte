@@ -50,7 +50,6 @@
   import { listen } from "@tauri-apps/api/event";
   import StepList from "../lib/StepList.svelte";
   import CalendarSettings from "../components/CalendarSettings.svelte";
-  import McpServer from "../components/McpServer.svelte";
   import WebhookSettings from "../components/WebhookSettings.svelte";
   import RetentionSettings from "../components/RetentionSettings.svelte";
   import SummaryEngines from "../components/SummaryEngines.svelte";
@@ -597,7 +596,10 @@
 <section class="group">
   <h2 id="settings-sharing" tabindex="-1">{S.settingsSharing()}</h2>
   <div class="card"><WebhookSettings /></div>
-  <div class="card"><McpServer /></div>
+  <div class="card">
+    <h3><a href="#assistants">{S.mcpOpenAssistants()}</a></h3>
+    <p>{S.mcpAssistantsIntro()}</p>
+  </div>
 </section>
 
 <section class="group">

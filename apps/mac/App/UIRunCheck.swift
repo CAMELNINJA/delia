@@ -144,6 +144,8 @@ struct UICheckConfig: Decodable {
             return all.contains { $0.role == "AXButton" && $0.label == S.recordStart() } && UIRunCheckRules.shows(all, S.homeRecent())
                 && UIRunCheckRules.shows(all, S.pageHome()) && UIRunCheckRules.shows(all, S.pageNotes())
                 && all.contains { $0.role == "AXButton" && $0.label == S.pageSettings() }
+                && all.contains { $0.role == "AXButton" && $0.identifier == "assistant-entry-sidebar" && $0.label == S.mcpOpenAssistants() }
+                && all.contains { $0.role == "AXButton" && $0.identifier == "assistant-entry-home" && $0.label == S.mcpOpenAssistants() }
         }
         let all = nodes()
         let steps = [S.setupStepOsVersion(), S.setupStepFreeSpace(), S.setupStepDownloadSpeech(), S.setupStepLoadParakeet(),
@@ -155,6 +157,57 @@ struct UICheckConfig: Decodable {
             try accessibilityTree(w).write(to: report.appending(path: "home-tree.txt"), atomically: true, encoding: .utf8)
             try windowImage(w).write(to: report.appending(path: "home.png"))
         }
+        // Both first-run routes reveal the same settings section without changing access.
+        let accessBefore = runtime.aiApps.on
+        let savedBefore = runtime.appSettings.value.mcpServer
+        func onscreen(_ target: NSWindow, label: String, identifier: String? = nil) -> Bool {
+            var visible = false
+            _ = accessibilityNodes(target, stop: { node, object in
+                guard node.label == label || node.value == label,
+                      identifier.map({ node.identifier == $0 }) ?? true,
+                      let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue,
+                      !frame.isEmpty else { return false }
+                visible = target.frame.contains(frame)
+                return visible
+            })
+            return visible
+        }
+        func assistantEntry(_ identifier: String, image: String) async throws {
+            try require(pressAccessibilityElement(w, label: S.mcpOpenAssistants(), identifier: identifier), identifier)
+            let assistantSettings = try await settingsOpened()
+            func revealed() -> Bool {
+                let texts = read(accessibilityNodes(assistantSettings))
+                let visible = [S.mcpHeading(), S.mcpConnectLabel(S.mcpAppClaudeCode()),
+                               S.mcpConnectLabel(S.mcpAppCodex())].allSatisfy { onscreen(assistantSettings, label: $0) }
+                return !runtime.ui.aiAppsSettingsRequested && visible &&
+                    [S.mcpAssistantsIntro(), S.mcpSeparateSummaryEngine(), S.mcpReadOnlyScope(),
+                     S.mcpRevokeDetail(), S.mcpProvider(), S.mcpAccessOn()].allSatisfy { UIRunCheckRules.shows(texts, $0) }
+            }
+            try await until(identifier + "-revealed", revealed)
+            await frame(assistantSettings)
+            // A stale accessibility tree may show offscreen controls during a scroll; the image is taken only after layout.
+            try await until(identifier + "-laid-out", revealed)
+            try require(runtime.aiApps.on == accessBefore && runtime.appSettings.value.mcpServer == savedBefore
+                        && runtime.aiApps.outcomes.isEmpty, identifier + "-no-change")
+            try windowImage(assistantSettings).write(to: report.appending(path: image))
+            // Leave Settings scrolled away from AI apps; reopening from the other route must reveal it again.
+            try require(scrollToAccessibilityElement(assistantSettings, label: S.settingsShortcut()), identifier + "-scroll-away")
+            await frame(assistantSettings)
+            assistantSettings.performClose(nil)
+            try await until(identifier + "-close") { settingsWindow() == nil }
+        }
+        try await assistantEntry("assistant-entry-sidebar", image: "settings-assistant-entry.png")
+        // When the sidebar is hidden, the Home link remains visible and still works.
+        runtime.ui.sidebarColumns = .detailOnly
+        try await until("assistant-home-only") {
+            onscreen(w, label: S.mcpOpenAssistants(), identifier: "assistant-entry-home") &&
+                !onscreen(w, label: S.mcpOpenAssistants(), identifier: "assistant-entry-sidebar") &&
+                runtime.ui.sidebarColumns == .detailOnly
+        }
+        await frame(w)
+        try windowImage(w).write(to: report.appending(path: "home-assistants-sidebar-hidden.png"))
+        try await assistantEntry("assistant-entry-home", image: "settings-assistant-entry-home.png")
+        runtime.ui.sidebarColumns = .all
         // The new folder's Notes, with no note at all (note R7): the line and Record, which nothing presses.
         runtime.library.selection = .page(.notes)
         try await until("notes-empty") {
@@ -603,7 +656,7 @@ struct UICheckConfig: Decodable {
         try require(apps.helper == Bundle.main.executableURL?.deletingLastPathComponent().appending(path: apps.config.helper)
                     && FileManager.default.isExecutableFile(atPath: apps.helper.path), "ai-apps-helper")
         try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-switch")
-        try await until("ai-apps-off") { !apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0") }
+        try await until("ai-apps-off") { !apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0") && shows([S.mcpAccessOff(), S.mcpSetupEnablesAccess()]) }
         await frame(settings)
         try require(pressAccessibilityElement(settings, label: S.mcpConnectLabel(S.mcpAppCursor())), "ai-apps-connect")
         try await until("ai-apps-connected") {

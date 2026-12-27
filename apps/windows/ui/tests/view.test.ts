@@ -13,12 +13,12 @@ function step(id: string, state: StepState): StepView {
 test("Setup leaves the sidebar as setup completes, also in the launch it completes in, and stays a page", () => {
   const running = [step("a", "done"), step("b", "running")];
   const finished = [step("a", "done"), step("b", "skipped")];
-  assert.deepEqual(sidebar(running, false), ["home", "meetings", "notes", "settings", "setup"]);
-  assert.deepEqual(sidebar(finished, false), ["home", "meetings", "notes", "settings"]);
+  assert.deepEqual(sidebar(running, false), ["home", "meetings", "notes", "assistants", "settings", "setup"]);
+  assert.deepEqual(sidebar(finished, false), ["home", "meetings", "notes", "assistants", "settings"]);
   // Complete at launch: never, also while a step runs again.
-  assert.deepEqual(sidebar(running, true), ["home", "meetings", "notes", "settings"]);
+  assert.deepEqual(sidebar(running, true), ["home", "meetings", "notes", "assistants", "settings"]);
   // Before the window has the steps, Setup stays, so it never flickers away and back.
-  assert.deepEqual(sidebar([], false), ["home", "meetings", "notes", "settings", "setup"]);
+  assert.deepEqual(sidebar([], false), ["home", "meetings", "notes", "assistants", "settings", "setup"]);
   // Home's progress link and a window made again on Setup still reach it.
   assert.equal(pageOf(new URL("http://tauri.localhost/index.html#setup")), "setup");
 });
@@ -79,4 +79,15 @@ test("Meetings' calendar view stays in the URL beside the selected note, so a wi
   assert.equal(noteOf(calendar), "1762070400000");
   assert.equal(pageOf(calendar), "meetings");
   assert.equal(withCalendar(calendar, false), list.href);
+});
+
+// spec: mcp R1. Navigation is independent of setup and retains the selected note.
+test("the assistants page is always reachable and retains the selected note", () => {
+  const home = new URL("http://tauri.localhost/index.html?note=17#home");
+  const assistants = new URL("#assistants", home);
+  assert.equal(pageOf(assistants), "assistants");
+  assert.equal(noteOf(assistants), "17");
+  assert.equal(sidebar([], false).includes("assistants"), true);
+  assert.equal(sidebar([], true).includes("assistants"), true);
+  assert.equal(pageOf(new URL(withNote(assistants, "18"))), "assistants");
 });

@@ -9,6 +9,9 @@
 //
 // `--selected` picks no page or note: for a window made again after a close, it waits for the Notes page with the note
 // already selected, then for the line, selecting its tab as without the flag.
+// `--assistants` checks the AI assistants routes on the test launch instead of Notes (mcp R1). It only reads the
+// access switch and navigates; it never clicks Connect, Copy or the switch itself.
+//   node scripts/ui-check.mjs --port 9333 --assistants --shot _prive/assistants.png
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -27,14 +30,15 @@ function args() {
   return out;
 }
 
-const { port, note, line, "line-file": lineFile, shot, selected } = args();
+const { port, note, line, "line-file": lineFile, shot, selected, assistants } = args();
 let waitedFor = line;
 if (lineFile !== undefined) {
   const whole = await readFile(lineFile, { encoding: "utf-8" });
   const firstBreak = whole.indexOf("\n");
   waitedFor = (firstBreak === -1 ? whole : whole.substring(0, firstBreak)).trim();
 }
-for (const [name, value] of Object.entries({ port, note, line: waitedFor, shot })) {
+const required = assistants ? { port, shot } : { port, note, line: waitedFor, shot };
+for (const [name, value] of Object.entries(required)) {
   if (!value) {
     console.error(`--${name} is required`);
     process.exit(1);
@@ -99,6 +103,37 @@ function click(selector) {
 }
 
 await send("Runtime.enable");
+if (assistants) {
+  const nav = '[data-page="assistants"]';
+  const homeLink = 'main a[href="#assistants"]';
+  const ready = `location.hash === "#assistants"
+    && document.querySelector('${nav}')?.getAttribute("aria-current") === "page"
+    && document.querySelector("main h1") === document.activeElement
+    && document.querySelector("main .access-status") !== null
+    && document.querySelectorAll("main .apps > li").length === 5
+    && document.querySelector("main input[role=switch]")?.disabled === false`;
+  await click('[data-page="home"]');
+  await click(homeLink);
+  await until(ready, "Home's AI assistants route did not open its setup page");
+  const initial = await send("Runtime.evaluate", {
+    expression: 'document.querySelector("main input[role=switch]").checked',
+    returnByValue: true,
+  });
+  const preserved = `(${ready}) && document.querySelector("main input[role=switch]").checked === ${initial.result.result.value}`;
+  await click('[data-page="settings"]');
+  await until('location.hash === "#settings" && !document.querySelector("main .apps")', "Settings still has a second AI apps setup");
+  await click(homeLink);
+  await until(preserved, "Settings' link did not preserve saved call access");
+  await click('[data-page="home"]');
+  await click(nav);
+  await until(preserved, "The sidebar route did not preserve saved call access");
+  const screenshot = await send("Page.captureScreenshot", { format: "png" });
+  await mkdir(dirname(shot), { recursive: true });
+  await writeFile(shot, Buffer.from(screenshot.result.data, "base64"));
+  socket.close();
+  console.log(`ui-check: all three AI assistants routes shown, access unchanged, screenshot at ${shot}`);
+  process.exit(0);
+}
 const noteButton = `[data-note-id="${note}"]`;
 if (selected) {
   await until(
