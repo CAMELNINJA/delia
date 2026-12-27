@@ -160,25 +160,39 @@ struct UICheckConfig: Decodable {
         // Both first-run routes reveal the same settings section without changing access.
         let accessBefore = runtime.aiApps.on
         let savedBefore = runtime.appSettings.value.mcpServer
+        func onscreen(_ target: NSWindow, label: String, identifier: String? = nil) -> Bool {
+            var visible = false
+            _ = accessibilityNodes(target, stop: { node, object in
+                guard node.label == label || node.value == label,
+                      identifier.map({ node.identifier == $0 }) ?? true,
+                      let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue,
+                      !frame.isEmpty else { return false }
+                visible = target.frame.contains(frame)
+                return visible
+            })
+            return visible
+        }
         func assistantEntry(_ identifier: String, image: String) async throws {
             try require(pressAccessibilityElement(w, label: S.mcpOpenAssistants(), identifier: identifier), identifier)
             let assistantSettings = try await settingsOpened()
-            try await until(identifier + "-revealed") {
+            func revealed() -> Bool {
                 let texts = read(accessibilityNodes(assistantSettings))
-                var visible = false
-                _ = accessibilityNodes(assistantSettings, stop: { node, object in
-                    guard node.label == S.mcpHeading() || node.value == S.mcpHeading(),
-                          let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue else { return false }
-                    visible = assistantSettings.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
-                    return true
-                })
-                return visible && [S.mcpAssistantsIntro(), S.mcpSeparateSummaryEngine(), S.mcpReadOnlyScope(),
-                                   S.mcpRevokeDetail(), S.mcpProvider(), S.mcpAccessOn(),
-                                   S.mcpAppClaudeCode(), S.mcpAppCodex()].allSatisfy { UIRunCheckRules.shows(texts, $0) }
+                let visible = [S.mcpHeading(), S.mcpConnectLabel(S.mcpAppClaudeCode()),
+                               S.mcpConnectLabel(S.mcpAppCodex())].allSatisfy { onscreen(assistantSettings, label: $0) }
+                return !runtime.ui.aiAppsSettingsRequested && visible &&
+                    [S.mcpAssistantsIntro(), S.mcpSeparateSummaryEngine(), S.mcpReadOnlyScope(),
+                     S.mcpRevokeDetail(), S.mcpProvider(), S.mcpAccessOn()].allSatisfy { UIRunCheckRules.shows(texts, $0) }
             }
+            try await until(identifier + "-revealed", revealed)
+            await frame(assistantSettings)
+            // A stale accessibility tree may show offscreen controls during a scroll; the image is taken only after layout.
+            try await until(identifier + "-laid-out", revealed)
             try require(runtime.aiApps.on == accessBefore && runtime.appSettings.value.mcpServer == savedBefore
                         && runtime.aiApps.outcomes.isEmpty, identifier + "-no-change")
             try windowImage(assistantSettings).write(to: report.appending(path: image))
+            // Leave Settings scrolled away from AI apps; reopening from the other route must reveal it again.
+            try require(scrollToAccessibilityElement(assistantSettings, label: S.settingsShortcut()), identifier + "-scroll-away")
+            await frame(assistantSettings)
             assistantSettings.performClose(nil)
             try await until(identifier + "-close") { settingsWindow() == nil }
         }
@@ -186,15 +200,11 @@ struct UICheckConfig: Decodable {
         // When the sidebar is hidden, the Home link remains visible and still works.
         runtime.ui.sidebarColumns = .detailOnly
         try await until("assistant-home-only") {
-            var visible = false
-            _ = accessibilityNodes(w, stop: { node, object in
-                guard node.identifier == "assistant-entry-home",
-                      let frame = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue else { return false }
-                visible = w.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
-                return true
-            })
-            return visible && runtime.ui.sidebarColumns == .detailOnly
+            onscreen(w, label: S.mcpOpenAssistants(), identifier: "assistant-entry-home") &&
+                !onscreen(w, label: S.mcpOpenAssistants(), identifier: "assistant-entry-sidebar") &&
+                runtime.ui.sidebarColumns == .detailOnly
         }
+        await frame(w)
         try windowImage(w).write(to: report.appending(path: "home-assistants-sidebar-hidden.png"))
         try await assistantEntry("assistant-entry-home", image: "settings-assistant-entry-home.png")
         runtime.ui.sidebarColumns = .all
