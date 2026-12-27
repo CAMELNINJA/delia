@@ -596,7 +596,7 @@ fn make_window(
     let path = at.unwrap_or_else(|| {
         window_path(
             closed.url.as_ref(),
-            app.state::<Setup>().is_complete(),
+            app.state::<Setup>().technical_complete(),
             || notes::first_run_draft(app),
         )
     });
@@ -879,6 +879,29 @@ mod tests {
             .is_complete();
         assert_eq!(
             window_path(None, complete, || panic!("no draft once setup is complete")),
+            "index.html"
+        );
+    }
+
+    // spec: setup R13, note R14
+    #[test]
+    fn a_pending_assistant_invitation_never_creates_an_extra_draft_after_technical_setup() {
+        use crate::setup::{
+            technical_complete,
+            tests::{earlier_sets, saved_complete},
+        };
+        let mut saved = saved_complete();
+        saved.remove("ai-assistants");
+        saved.insert(
+            "ai-assistants-introduced".into(),
+            delia_core::setup::StepState::Done,
+        );
+        let runner = crate::setup::launch_runner(&saved, earlier_sets).unwrap();
+        assert!(!runner.is_complete());
+        assert_eq!(
+            window_path(None, technical_complete(&runner.states()), || panic!(
+                "no new draft"
+            )),
             "index.html"
         );
     }

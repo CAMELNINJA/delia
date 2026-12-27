@@ -11,6 +11,7 @@
   import MicrophonePick from "../components/MicrophonePick.svelte";
   import UpcomingMeetings from "../components/UpcomingMeetings.svelte";
   import SetupSummary from "../components/SetupSummary.svelte";
+  import { assistantInvitation } from "../lib/setup.ts";
 
   let {
     steps,
@@ -108,10 +109,12 @@
   <p class="error" role="alert">{error}</p>
 {/if}
 <SetupSummary {steps} />
+{#if !assistantInvitation(steps)}
 <section class="assistant-entry">
   <h2><a href="#assistants">{S.mcpOpenAssistants()}</a></h2>
   <p>{S.mcpAssistantsIntro()}</p>
 </section>
+{/if}
 <UpcomingMeetings {status} bind:pending bind:error />
 {#if list.notes.length > 0}
   <section class="recent" aria-labelledby={heading}>

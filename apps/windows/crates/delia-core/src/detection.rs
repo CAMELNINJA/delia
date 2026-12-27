@@ -194,6 +194,19 @@ impl Detector {
         recording: Option<Running<'_>>,
         automatic: bool,
     ) -> Option<Action> {
+        self.step_with_offers(rules, now, holding, recording, automatic, true)
+    }
+
+    /// Setup readiness gates new offers (not call observation or an existing recording's stop logic).
+    pub fn step_with_offers(
+        &mut self,
+        rules: &Rules,
+        now: u64,
+        holding: &[&str],
+        recording: Option<Running<'_>>,
+        automatic: bool,
+        allow_offers: bool,
+    ) -> Option<Action> {
         // R2: let go for `grace_ms`, the episode is over, also when the moment passed unseen and the app holds the
         // microphone again now, which is then a new episode; but one that overlapped a recording with live lines of
         // the computer's sound waits, while no listed app holds the microphone, until that sound was quiet too, so
@@ -278,7 +291,7 @@ impl Detector {
                 episode.offered = true;
             }
         }
-        if stop.is_some() || recording.is_some() {
+        if stop.is_some() || recording.is_some() || !allow_offers {
             return stop;
         }
         let due = |episode: &Episode| {
@@ -390,6 +403,15 @@ impl Detector {
         })
     }
 
+    /// The generation-local start of a currently held, sustained episode. A queued unattended effect must name
+    /// this exact observed episode, not just a process name that may now belong to another call.
+    pub fn episode_start(&self, app: &str) -> Option<u64> {
+        self.episodes
+            .get(app)
+            .filter(|episode| episode.left.is_none() && episode.sustained)
+            .map(|episode| episode.since)
+    }
+
     /// R5: the recording of `note` belongs to `app`, as the prompt's Record or the automatic start gave it.
     pub fn own(&mut self, app: &str, note: &str) {
         self.owner = Some(Owner {
@@ -474,12 +496,17 @@ impl Detector {
     /// while no episode waits for either. While a stop is under way an offer waits for the recorder's report instead,
     /// and an episode waiting for the computer's sound to be quiet waits for the recorder's reports too.
     pub fn next(&self, rules: &Rules) -> Option<u64> {
+        self.next_with_offers(rules, true)
+    }
+
+    /// While setup holds offers, wait for a readiness wake rather than spinning on a past offer deadline.
+    pub fn next_with_offers(&self, rules: &Rules, allow_offers: bool) -> Option<u64> {
         self.episodes
             .values()
             .filter_map(|episode| match episode.left {
                 Some(_) if episode.waiting => None,
                 Some(left) => Some(left + rules.grace_ms),
-                None if !episode.offered && self.stopping.is_none() => {
+                None if allow_offers && !episode.offered && self.stopping.is_none() => {
                     Some(episode.since + rules.sustain_ms)
                 }
                 None => None,
@@ -548,5 +575,96 @@ mod tests {
         // Calendar R2 finds the app's windows by the same comparison.
         assert!(same_name("мтс линк", "МТС Линк") && same_name("ms-teams", "MS-Teams"));
         assert!(!same_name("мтс линк", "мтс"));
+    }
+}
+
+#[cfg(test)]
+mod setup_offer_tests {
+    use super::{Action, Detector, MeetingApp, Rules};
+
+    #[test]
+    fn a_call_that_ends_during_setup_never_starts_later_but_a_current_call_can() {
+        let rules = Rules {
+            sustain_ms: 5_000,
+            grace_ms: 20_000,
+            margin_ms: 5_000,
+            floor_ms: 30_000,
+            call_min_ms: 120_000,
+            call_end_quiet_ms: 60_000,
+            apps: vec![MeetingApp {
+                name: "App".into(),
+                windows: vec![],
+                browser: false,
+            }],
+        };
+        let mut detector = Detector::default();
+        assert!(
+            detector
+                .step_with_offers(&rules, 0, &["App"], None, true, false)
+                .is_none()
+        );
+        assert!(
+            detector
+                .step_with_offers(&rules, 5_000, &["App"], None, true, false)
+                .is_none()
+        );
+        assert!(detector.in_call());
+        assert_eq!(detector.next_with_offers(&rules, false), None);
+        assert!(
+            detector
+                .step_with_offers(&rules, 6_000, &[], None, true, true)
+                .is_none()
+        );
+        assert!(
+            detector
+                .step_with_offers(&rules, 26_000, &[], None, true, true)
+                .is_none()
+        );
+        assert!(
+            detector
+                .step_with_offers(&rules, 30_000, &["App"], None, true, false)
+                .is_none()
+        );
+        let action = detector.step_with_offers(&rules, 35_000, &["App"], None, true, true);
+        let original = detector.episode_start("App");
+        assert_eq!(original, Some(30_000));
+        assert!(matches!(action, Some(Action::Start(name)) if name == "App"));
+        assert!(
+            detector
+                .step_with_offers(&rules, 36_000, &["App"], None, true, true)
+                .is_none()
+        );
+        assert!(
+            detector
+                .step_with_offers(&rules, 36_001, &[], None, true, true)
+                .is_none()
+        );
+        assert!(
+            detector
+                .step_with_offers(&rules, 56_001, &[], None, true, true)
+                .is_none()
+        );
+        assert!(
+            detector
+                .step_with_offers(&rules, 57_000, &["App"], None, true, true)
+                .is_none()
+        );
+        assert_eq!(detector.episode_start("App"), None);
+        assert!(matches!(
+            detector.step_with_offers(&rules, 62_000, &["App"], None, true, true),
+            Some(Action::Start(name)) if name == "App"
+        ));
+        assert_ne!(detector.episode_start("App"), original);
+        assert_eq!(detector.episode_start("App"), Some(57_000));
+        let mut unconsented = Detector::default();
+        assert!(
+            unconsented
+                .step_with_offers(&rules, 0, &["App"], None, false, false)
+                .is_none()
+        );
+        assert!(matches!(
+            unconsented.step_with_offers(&rules, 5_000, &["App"], None, false, true),
+            Some(Action::Prompt(name)) if name == "App"
+        ));
     }
 }

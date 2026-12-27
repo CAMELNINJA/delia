@@ -113,6 +113,8 @@ pub(crate) fn prompt_ms() -> u32 {
 /// The listed apps holding the microphone at a runner's last read, in the file's order, with that runner's
 /// generation: only the running one's count.
 static HOLDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
+// Held under the same generation fence as HOLDING: active, sustained observed episode starts.
+static EPISODES: Mutex<(u64, Vec<(String, u64)>)> = Mutex::new((0, Vec::new()));
 
 /// Recording R45: whether an episode of a listed app was open at a runner's last step, with that runner's generation.
 static EPISODE: Mutex<(u64, bool)> = Mutex::new((0, false));
@@ -120,9 +122,10 @@ static EPISODE: Mutex<(u64, bool)> = Mutex::new((0, false));
 /// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, and recording R45: whether an
 /// episode is `open`, kept only while it is the running one, so a runner turned off or started again never overwrites
 /// a newer runner's read.
-fn publish(generation: u64, apps: &[&str], open: bool) {
+fn publish(generation: u64, apps: &[&str], open: bool, episodes: Vec<(String, u64)>) {
     if let Some(_fence) = current(generation) {
         *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
+        *EPISODES.lock().unwrap() = (generation, episodes);
         *EPISODE.lock().unwrap() = (generation, open);
     }
 }
@@ -224,16 +227,25 @@ fn whole(mut read: impl FnMut(&mut [u16]) -> i32) -> Vec<u16> {
 enum Wake {
     /// The capture sessions may have changed.
     Sessions,
+    /// Setup readiness changed; the next step reads current sessions, never an old pending offer.
+    SetupChanged,
     /// The recorder started, paused, resumed or stopped, or `recordMeetings` changed.
     Changed,
     /// R2, R5: the recorder reported while an episode waits for the computer's sound to be quiet.
     Quiet,
     /// R5: the recording of this note belongs to this app.
-    Owns { app: String, note: String },
+    Owns {
+        app: String,
+        note: String,
+    },
     /// R5: the stop of this note's recording was refused, as by a Pause that came first.
     Refused(String),
     /// R2, R5: the stop of this note's recording was refused as the computer's sound spoke again: the call goes on.
     Sounding(String),
+    /// The current meeting observation is uncertain. Recheck once after sustain time, then wait for an external
+    /// session/setting/recorder change; Stopping holds the old owner and episode until reconsidered.
+    RetryContinuation(String),
+    DeferContinuation(String),
     /// Detection was turned off.
     Quit,
 }
@@ -275,6 +287,90 @@ static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
 fn wake(wake: Wake) {
     if let Some(runner) = RUNNER.lock().unwrap().as_ref() {
         let _ = runner.send(wake);
+    }
+}
+
+/// Called after setup has released its runner lock. Read the actual meeting list when readiness changes.
+pub(crate) fn setup_changed() {
+    wake(Wake::SetupChanged);
+}
+
+fn capture_ready(app: &AppHandle) -> bool {
+    let call_sound = app
+        .state::<NotesState>()
+        .settings
+        .lock()
+        .unwrap()
+        .record_call_sound;
+    app.state::<crate::setup::Setup>().capture_ready(call_sound)
+}
+
+/// A scheduled automatic start must still have a whole, current observation of its meeting. It is off the
+/// main thread, and no runner/recorder fence is held during the extra device-session read.
+fn complete_observation(whole: bool, stale: bool) -> bool {
+    whole && !stale
+}
+
+fn fresh_meetings() -> Option<Vec<String>> {
+    let mut watch = SessionWatch::start(Arc::new(|| {})).ok()?;
+    let observed = watch.holding().ok()?;
+    complete_observation(observed.whole, observed.stale).then(|| {
+        holding(&rules(), &observed.names)
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    })
+}
+
+fn same_episode(generation: u64, meeting: &str, start: u64) -> bool {
+    let episodes = EPISODES.lock().unwrap();
+    episodes.0 == generation
+        && episodes
+            .1
+            .iter()
+            .any(|(app, seen)| app == meeting && *seen == start)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ContinuationDecision {
+    Start,
+    Finish,
+    Recheck,
+}
+
+/// Only a whole current observation of the intended next app, still the same episode and authorized, can start
+/// a new unattended note. A confirmed ended call may finish uncut even when the next start is refused.
+fn continuation_decision(
+    next: &str,
+    fresh: Option<&[String]>,
+    known: &[String],
+    episode_matches: bool,
+    authorized: bool,
+) -> ContinuationDecision {
+    let Some(fresh) = fresh else {
+        return ContinuationDecision::Recheck;
+    };
+    if fresh.iter().any(|app| app != next) || known.iter().any(|app| app != next) {
+        return ContinuationDecision::Recheck;
+    }
+    if fresh.is_empty() || known.is_empty() || !episode_matches || !authorized {
+        ContinuationDecision::Finish
+    } else {
+        ContinuationDecision::Start
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ContinuationRetry {
+    Once,
+    Defer { notify: bool },
+}
+
+fn continuation_retry(retried: bool, warned: bool) -> ContinuationRetry {
+    if retried {
+        ContinuationRetry::Defer { notify: !warned }
+    } else {
+        ContinuationRetry::Once
     }
 }
 
@@ -345,21 +441,29 @@ static WAITING: AtomicBool = AtomicBool::new(false);
 pub(crate) fn record_prompted(app: &AppHandle, meeting: String) {
     let handle = app.clone();
     let generation = GENERATION.load(Ordering::SeqCst);
-    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, generation, false));
+    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, generation, None));
 }
 
 /// R4: the automatic start of runner `generation`, off the main thread.
-fn record_automatically(app: &AppHandle, meeting: String, generation: u64) {
+fn record_automatically(app: &AppHandle, meeting: String, generation: u64, episode: u64) {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || record(&handle, &meeting, generation, true));
+    tauri::async_runtime::spawn_blocking(move || {
+        record(&handle, &meeting, generation, Some(episode))
+    });
 }
 
 /// R5: a recording of `meeting` in a note named after it, which then belongs to it while runner `generation` is the
 /// running one; one refused says why. An automatic start records only while its runner is the running one and
 /// `recordMeetings` is on, checked and started inside its runner's fence (R6).
-fn record(app: &AppHandle, meeting: &str, generation: u64, automatic: bool) {
+fn record(app: &AppHandle, meeting: &str, generation: u64, episode: Option<u64>) {
     let state = app.state::<NotesState>();
-    let fence = if automatic {
+    if episode.is_some()
+        && (!capture_ready(app)
+            || !fresh_meetings().is_some_and(|apps| apps.iter().any(|app| app == meeting)))
+    {
+        return;
+    }
+    let fence = if episode.is_some() {
         match current(generation) {
             Some(fence) => Some(fence),
             None => return,
@@ -372,6 +476,12 @@ fn record(app: &AppHandle, meeting: &str, generation: u64, automatic: bool) {
         if fence.is_some() && !(settings.detect_meetings && settings.record_meetings) {
             return;
         }
+    }
+    // A probe may have been rerun, or the user may have changed the applicable source while the worker waited.
+    if let Some(episode) = episode
+        && (!capture_ready(app) || !same_episode(generation, meeting, episode))
+    {
+        return;
     }
     let started = notes::record_meeting(app, meeting);
     drop(fence);
@@ -403,7 +513,11 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     let started = Instant::now();
     let mut detector = Detector::default();
     let mut processes = Vec::new();
-    let (mut read, mut stale) = (true, false);
+    let (mut read, mut stale, mut whole) = (true, false, false);
+    let mut offers_allowed = false;
+    let mut retried_continuation: Option<String> = None;
+    let mut deferred_continuation: Option<String> = None;
+    let mut warned_continuation: Option<String> = None;
     loop {
         let recording = RECORDING.lock().unwrap().clone();
         let running = recording.recording.as_deref().map(|note| Running {
@@ -416,12 +530,15 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 examined: off_clock(started, examined),
             }),
         });
+        let ready = capture_ready(app);
         // R5: an episode's end, also one the computer's sound's quiet brings, is decided on a fresh read.
-        if read || detector.quiet_may_end(&rules, running) {
+        // A readiness transition cannot turn a cached, outdated meeting observation into an offer.
+        if read || (ready && !offers_allowed) || detector.quiet_may_end(&rules, running) {
             read = false;
             processes = match watch.holding() {
                 Ok(holding) => {
                     stale = holding.stale;
+                    whole = holding.whole;
                     holding.names
                 }
                 Err(e) => return refused(&e, generation),
@@ -435,9 +552,28 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             .unwrap()
             .record_meetings;
         let apps = holding(&rules, &processes);
-        let action = detector.step(&rules, now, &apps, running, automatic);
+        let allowed = ready && capture_ready(app) && complete_observation(whole, stale);
+        if offers_allowed && !allowed {
+            let Some(_fence) = current(generation) else {
+                return;
+            };
+            crate::island::prompt(app, None);
+        }
+        offers_allowed = allowed;
+        let action = detector.step_with_offers(&rules, now, &apps, running, automatic, allowed);
         WAITING.store(detector.waiting_for_quiet(), Ordering::Relaxed);
-        publish(generation, &apps, detector.in_call());
+        let episodes = if complete_observation(whole, stale) {
+            apps.iter()
+                .filter_map(|app| {
+                    detector
+                        .episode_start(app)
+                        .map(|start| (app.to_string(), start))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        publish(generation, &apps, detector.in_call(), episodes);
         // Recording R45: this step may start or end a call.
         crate::call::changed(app);
         match action {
@@ -448,7 +584,11 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 };
                 crate::island::prompt(app, Some(crate::island::Offer::Meeting(meeting)));
             }
-            Some(Action::Start(meeting)) => record_automatically(app, meeting, generation),
+            Some(Action::Start(meeting)) => {
+                if let Some(episode) = detector.episode_start(&meeting) {
+                    record_automatically(app, meeting, generation, episode);
+                }
+            }
             Some(Action::Stop {
                 note,
                 left,
@@ -456,17 +596,39 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 next,
             }) => {
                 let left = on_clock(started, left);
-                stop(app, note, left, inferred, next, rules.clone(), generation);
+                let retried = retried_continuation.as_deref() == Some(note.as_str());
+                let next = next.map(|meeting| {
+                    let episode = detector.episode_start(&meeting);
+                    (meeting, episode)
+                });
+                let warned = warned_continuation.as_deref() == Some(note.as_str());
+                stop(
+                    app,
+                    StopRequest {
+                        note,
+                        left,
+                        inferred,
+                        next,
+                        rules: rules.clone(),
+                        generation,
+                        retried,
+                        warned,
+                    },
+                );
             }
             None => {}
         }
         // Recording R45: also when an episode holding the microphone becomes a call.
         // R1: names of an earlier read, as Windows did not answer for their device, are read again soon.
-        let again = stale.then(|| now + rules.sustain_ms);
-        let moment = [detector.next(&rules), detector.call_next(&rules), again]
-            .into_iter()
-            .flatten()
-            .min();
+        let again = (stale || !whole).then(|| now + rules.sustain_ms);
+        let moment = [
+            detector.next_with_offers(&rules, allowed),
+            detector.call_next(&rules),
+            again,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         let first = match moment {
             Some(next) => receiver.recv_timeout(Duration::from_millis(next.saturating_sub(now))),
             None => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -476,11 +638,34 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             std::iter::once(first).chain(std::iter::from_fn(|| receiver.try_recv().ok().map(Ok)))
         {
             read |= rereads(&wake);
+            if matches!(
+                &wake,
+                Ok(Wake::Sessions | Wake::SetupChanged | Wake::Changed)
+            ) && let Some(note) = deferred_continuation.take()
+            {
+                detector.sounding(&note);
+                read = true;
+            }
             match wake {
-                Ok(Wake::Owns { app, note }) => detector.own(&app, &note),
+                Ok(Wake::Owns { app, note }) => {
+                    retried_continuation = None;
+                    deferred_continuation = None;
+                    warned_continuation = None;
+                    detector.own(&app, &note);
+                }
+                Ok(Wake::RetryContinuation(note)) => {
+                    retried_continuation = Some(note.clone());
+                    detector.sounding(&note);
+                    read = true;
+                }
+                Ok(Wake::DeferContinuation(note)) => {
+                    retried_continuation = Some(note.clone());
+                    warned_continuation = Some(note.clone());
+                    deferred_continuation = Some(note);
+                }
                 Ok(Wake::Refused(note)) => detector.refused(&note),
                 Ok(Wake::Sounding(note)) => detector.sounding(&note),
-                Ok(Wake::Sessions | Wake::Changed | Wake::Quiet)
+                Ok(Wake::Sessions | Wake::SetupChanged | Wake::Changed | Wake::Quiet)
                 | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Wake::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -492,7 +677,10 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
 /// episode's end, and the stop it brings, is decided on a fresh read, never on one a missed notification left stale
 /// (R5, R7).
 fn rereads(wake: &Result<Wake, RecvTimeoutError>) -> bool {
-    matches!(wake, Ok(Wake::Sessions) | Err(RecvTimeoutError::Timeout))
+    matches!(
+        wake,
+        Ok(Wake::Sessions | Wake::SetupChanged) | Err(RecvTimeoutError::Timeout)
+    )
 }
 
 /// A moment of the detector, `ms` since the runner's `started`, on the recorder's clock: both are
@@ -526,6 +714,11 @@ fn forget(generation: u64) {
             .unwrap_or_else(PoisonError::into_inner)
             .1
             .clear();
+        EPISODES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .clear();
         WAITING.store(false, Ordering::Relaxed);
         EPISODE.lock().unwrap_or_else(PoisonError::into_inner).1 = false;
     }
@@ -551,39 +744,98 @@ impl Drop for Ended {
 /// while it is that note's and not paused, or for an `inferred` stop never paused, and only while runner `generation`
 /// is the running one, checked as it stops (R6). With `next`, the call that began during it and goes on, a new note
 /// records that call at once, as the prompt's Record does (R5's continuation).
-fn stop(
-    app: &AppHandle,
+struct StopRequest {
     note: String,
     left: Instant,
     inferred: bool,
-    next: Option<String>,
+    next: Option<(String, Option<u64>)>,
     rules: Rules,
     generation: u64,
-) {
+    retried: bool,
+    warned: bool,
+}
+
+fn stop(app: &AppHandle, request: StopRequest) {
+    let StopRequest {
+        note,
+        left,
+        inferred,
+        next,
+        rules,
+        generation,
+        retried,
+        warned,
+    } = request;
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // Fresh native read is outside the fence and never starts capture.
+        let fresh = next.as_ref().and_then(|_| fresh_meetings());
         let Some(_fence) = current(generation) else {
             return;
         };
-        let notes = &handle.state::<NotesState>().notes;
+        let state = handle.state::<NotesState>();
+        let notes = &state.notes;
         // R5's continuation: the next call's note starts first, inside this runner's fence, and the note ends whole
         // as it does, the next call's start being in its last seconds.
-        if let Some(next) = next {
-            match notes::continue_meeting(&handle, &note, inferred, &next) {
-                Ok(Some(started)) => {
-                    stopped(&handle, &note);
-                    wake(Wake::Owns {
-                        app: next,
-                        note: started,
-                    });
+        if let Some((next, episode)) = next {
+            let authorized = {
+                let settings = state.settings.lock().unwrap();
+                settings.detect_meetings && settings.record_meetings
+            } && capture_ready(&handle);
+            let decision = {
+                let known = HOLDING.lock().unwrap();
+                continuation_decision(
+                    &next,
+                    fresh.as_deref(),
+                    &known.1,
+                    episode.is_some_and(|start| same_episode(generation, &next, start)),
+                    authorized,
+                )
+            };
+            match decision {
+                ContinuationDecision::Start => {
+                    match notes::continue_meeting(&handle, &note, inferred, &next) {
+                        Ok(Some(started)) => {
+                            stopped(&handle, &note);
+                            wake(Wake::Owns {
+                                app: next,
+                                note: started,
+                            });
+                        }
+                        Ok(None) => wake(Wake::Refused(note)),
+                        Err(text) => {
+                            // The old recording was accepted. Keep its already captured samples, without attempting
+                            // another new note. A user's Pause or replacement note still wins the guarded stop.
+                            finish_whole(&handle, &note, inferred);
+                            drop(_fence);
+                            crate::error_dialog(&text);
+                        }
+                    }
                 }
-                Ok(None) => wake(Wake::Refused(note)),
-                // The new note could not start: the recording goes on as before, no one's, and the user is told why,
-                // once this runner's fence is let go, as the dialog waits for a click.
-                Err(text) => {
-                    wake(Wake::Refused(note));
+                ContinuationDecision::Finish => finish_whole(&handle, &note, inferred),
+                ContinuationDecision::Recheck => {
+                    // No lock across the bounded timer or a dialog.
                     drop(_fence);
-                    crate::error_dialog(&text);
+                    if let ContinuationRetry::Defer { notify } = continuation_retry(retried, warned)
+                    {
+                        let still_current = if let Some(_fence) = current(generation) {
+                            let ours = notes.status().recording.as_deref() == Some(note.as_str());
+                            if ours {
+                                wake(Wake::DeferContinuation(note));
+                            }
+                            ours
+                        } else {
+                            false
+                        };
+                        if still_current && notify {
+                            crate::error_dialog(&s::record_continuation_deferred());
+                        }
+                    } else {
+                        std::thread::sleep(Duration::from_millis(rules.sustain_ms));
+                        if let Some(_fence) = current(generation) {
+                            wake(Wake::RetryContinuation(note));
+                        }
+                    }
                 }
             }
             return;
@@ -598,6 +850,20 @@ fn stop(
             Err(e) => crate::error_dialog(&notes::action_error(e)),
         }
     });
+}
+
+fn finish_whole(app: &AppHandle, note: &str, inferred: bool) {
+    match app
+        .state::<NotesState>()
+        .notes
+        .stop_running_whole(note, inferred)
+    {
+        Ok(CallEndStop::Stopped) => stopped(app, note),
+        Ok(CallEndStop::Refused) => wake(Wake::Refused(note.to_string())),
+        Ok(CallEndStop::Sounding) => wake(Wake::Sounding(note.to_string())),
+        Err(ActionError::NotRecording) => {}
+        Err(e) => crate::error_dialog(&notes::action_error(e)),
+    }
 }
 
 /// Note R25: a recording that stopped by itself says so, on the pill or in a notification, from its note's end, also
@@ -744,6 +1010,7 @@ mod tests {
             "an end's grace is up"
         );
         assert!(rereads(&Ok(Wake::Sessions)));
+        assert!(rereads(&Ok(Wake::SetupChanged)));
         assert!(
             !rereads(&Ok(Wake::Changed)),
             "the recorder's news changes no session"
@@ -785,13 +1052,13 @@ mod tests {
         );
         assert!(current(newer).is_some());
         // Calendar R2: the first runner's late read leaves the newer runner's snapshot of the microphone's apps.
-        publish(newer, &["Zoom"], true);
-        publish(first, &["Teams"], false);
+        publish(newer, &["Zoom"], true, vec![]);
+        publish(first, &["Teams"], false, vec![]);
         assert_eq!(*HOLDING.lock().unwrap(), (newer, vec!["Zoom".to_string()]));
         // Recording R45: the running runner's open episode is a call, also while its app let go for a moment; once
         // detection is off or started again, it is none.
         assert!(in_call());
-        publish(newer, &[], true);
+        publish(newer, &[], true, vec![]);
         assert!(in_call(), "an episode within its grace");
         GENERATION.fetch_add(1, Ordering::SeqCst);
         assert!(!in_call());
@@ -962,5 +1229,73 @@ mod tests {
         };
         assert_eq!(whole(read), caption);
         assert!(whole(|_: &mut [u16]| 0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod continuation_gate_tests {
+    use super::{
+        ContinuationDecision, ContinuationRetry, continuation_decision, continuation_retry,
+    };
+
+    #[test]
+    fn new_note_requires_same_episode_current_call_and_unattended_consent_and_readiness() {
+        let next = vec!["Next".to_string()];
+        let other = vec!["Old".to_string()];
+        let both = vec!["Old".to_string(), "Next".to_string()];
+        use ContinuationDecision::*;
+        assert_eq!(
+            continuation_decision("Next", Some(&next), &next, true, true),
+            Start
+        );
+        assert_eq!(
+            continuation_decision("Next", Some(&next), &next, true, false),
+            Finish
+        );
+        assert_eq!(
+            continuation_decision("Next", Some(&next), &next, false, true),
+            Finish
+        );
+        assert_eq!(
+            continuation_decision("Next", Some(&[]), &next, true, true),
+            Finish
+        );
+        assert_eq!(
+            continuation_decision("Next", Some(&next), &[], true, true),
+            Finish
+        );
+        assert_eq!(
+            continuation_decision("Next", None, &next, true, true),
+            Recheck
+        );
+        assert_eq!(
+            continuation_decision("Next", Some(&other), &next, true, true),
+            Recheck
+        );
+        assert_eq!(
+            continuation_decision("Next", Some(&next), &both, true, true),
+            Recheck
+        );
+    }
+
+    #[test]
+    fn incomplete_observation_cannot_be_used_to_authorize_an_unattended_offer() {
+        assert!(!super::complete_observation(false, false));
+        assert!(!super::complete_observation(false, true));
+        assert!(!super::complete_observation(true, true));
+        assert!(super::complete_observation(true, false));
+    }
+
+    #[test]
+    fn uncertain_continuation_gets_one_timed_retry_then_only_external_wakes_and_one_notice() {
+        assert_eq!(continuation_retry(false, false), ContinuationRetry::Once);
+        assert_eq!(
+            continuation_retry(true, false),
+            ContinuationRetry::Defer { notify: true }
+        );
+        assert_eq!(
+            continuation_retry(true, true),
+            ContinuationRetry::Defer { notify: false }
+        );
     }
 }

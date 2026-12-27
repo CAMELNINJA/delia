@@ -130,7 +130,11 @@ struct UICheckConfig: Decodable {
     /// A new data folder opens on the welcome screen, with no sidebar; Get started, pressed through its own accessibility
     /// action, leads to Home: the Record button, the sidebar's Home, Notes and Settings button, and no step list or Setup.
     private func welcome() async throws {
-        try require(!runtime.appSettings.value.welcomed, "welcome-fresh")
+        try require(!runtime.appSettings.value.welcomed && !runtime.aiApps.on && !runtime.aiApps.helperReads(), "welcome-fresh")
+        try require(!runtime.recording.canStart, "welcome-capture-not-ready")
+        runtime.recording.record()
+        try require(runtime.recording.state == .idle && runtime.recording.lastID == nil &&
+                    runtime.recording.notice == .setupWaiting, "welcome-record-refused")
         show()
         let texts = [S.welcomeTitle(), S.welcomePrivate(), S.welcomeStart()]
         try await until("welcome") { let all = nodes(); return texts.allSatisfy { UIRunCheckRules.shows(all, $0) } }
@@ -139,6 +143,25 @@ struct UICheckConfig: Decodable {
         try accessibilityTree(w).write(to: report.appending(path: "welcome-tree.txt"), atomically: true, encoding: .utf8)
         try windowImage(w).write(to: report.appending(path: "welcome.png"))
         try require(pressAccessibilityElement(w, label: S.welcomeStart()), "welcome-press")
+        try await until("welcome-assistants") {
+            let all = nodes()
+            return [S.welcomeAssistantsTitle(), S.welcomeAssistantsOpen(), S.welcomeAssistantsSkip(), S.mcpProvider()]
+                .allSatisfy { UIRunCheckRules.shows(all, $0) }
+        }
+        try require(!runtime.recording.canStart && !runtime.appSettings.value.welcomed &&
+                    !runtime.aiApps.on && runtime.aiApps.outcomes.isEmpty, "welcome-invite-no-access")
+        try windowImage(w).write(to: report.appending(path: "welcome-assistants.png"))
+        try require(pressAccessibilityElement(w, label: S.welcomeAssistantsOpen()), "welcome-assistants-open")
+        let welcomeSettings = try await settingsOpened()
+        try await until("welcome-assistants-settings") {
+            let all = read(accessibilityNodes(welcomeSettings))
+            return !runtime.ui.aiAppsSettingsRequested && [S.mcpAccessOff(), S.mcpSetupEnablesAccess(),
+                    S.mcpAppClaudeCode(), S.mcpAppCodex()].allSatisfy { UIRunCheckRules.shows(all, $0) }
+        }
+        try require(!runtime.aiApps.on && !runtime.aiApps.helperReads() && runtime.aiApps.outcomes.isEmpty,
+                    "welcome-open-no-access")
+        welcomeSettings.performClose(nil)
+        try await until("welcome-settings-close") { settingsWindow() == nil }
         try await until("home") {
             let all = nodes()
             return all.contains { $0.role == "AXButton" && $0.label == S.recordStart() } && UIRunCheckRules.shows(all, S.homeRecent())
@@ -181,7 +204,7 @@ struct UICheckConfig: Decodable {
                                S.mcpConnectLabel(S.mcpAppCodex())].allSatisfy { onscreen(assistantSettings, label: $0) }
                 return !runtime.ui.aiAppsSettingsRequested && visible &&
                     [S.mcpAssistantsIntro(), S.mcpSeparateSummaryEngine(), S.mcpReadOnlyScope(),
-                     S.mcpRevokeDetail(), S.mcpProvider(), S.mcpAccessOn()].allSatisfy { UIRunCheckRules.shows(texts, $0) }
+                     S.mcpRevokeDetail(), S.mcpProvider(), accessBefore ? S.mcpAccessOn() : S.mcpAccessOff()].allSatisfy { UIRunCheckRules.shows(texts, $0) }
             }
             try await until(identifier + "-revealed", revealed)
             await frame(assistantSettings)
@@ -647,7 +670,9 @@ struct UICheckConfig: Decodable {
         func toggle(_ value: String) -> Bool { all().contains { $0.role == "AXCheckBox" && $0.label == S.mcpSwitch() && $0.value == value } }
         let names = apps.config.clients.map { aiAppName($0.id) }
         try await until("ai-apps") { shows([S.mcpHeading(), S.mcpDetailMac(), S.mcpProvider()] + names) && apps.rows.count == 5 }
-        try require(apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1"), "ai-apps-on")
+        try require(!apps.on && !runtime.appSettings.value.mcpServer && !apps.helperReads() && toggle("0"), "ai-apps-initial-off")
+        try require(pressAccessibilityElement(settings, label: S.mcpSwitch()), "ai-apps-enable")
+        try await until("ai-apps-on") { apps.on && runtime.appSettings.value.mcpServer && apps.helperReads() && toggle("1") }
         let controls = apps.config.clients.flatMap { row in
             (row.kind == .copy ? [] : [S.mcpConnectLabel(aiAppName(row.id))]) + [S.mcpCopyLabel(aiAppName(row.id))]
         }

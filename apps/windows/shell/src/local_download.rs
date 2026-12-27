@@ -420,7 +420,7 @@ fn begin_download(app: &AppHandle, anyway: bool) {
     let (Some(data), Some(setup)) = (data(app), app.try_state::<Setup>()) else {
         return;
     };
-    if !setup.is_complete() {
+    if !setup.technical_complete() {
         return;
     }
     let models = data.join("models");
@@ -592,7 +592,9 @@ pub fn summary_local(app: AppHandle) -> LocalView {
     let Some(data) = data(&app) else {
         return view(false, false, false, &Phase::Idle, None, total());
     };
-    let setup_done = app.try_state::<Setup>().is_some_and(|s| s.is_complete());
+    let setup_done = app
+        .try_state::<Setup>()
+        .is_some_and(|s| s.technical_complete());
     let installed = set_installed(&data.join("models"), set());
     let why = unfit_now(&data);
     let unfit = why.is_some();

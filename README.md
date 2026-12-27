@@ -75,8 +75,16 @@ can keep with your other notes.
 the sidebar to find Claude Code, Codex, Claude, Cursor and VS Code. On Windows
 and Linux the same page is available from Home and Settings › Sharing; on the
 Mac the sidebar or Home opens Settings › AI apps. The local helper can read all ready saved calls,
-but cannot edit notes or read audio. Connected apps may send the text to their
-own AI provider; turn off saved call access to prevent future helper reads.
+but cannot edit notes or read audio. First-run setup offers this optional step;
+opening or skipping it does not enable access. New installs start with access
+off. Connected apps may send the text to their own AI provider; turn off saved
+call access to prevent future helper reads.
+
+**Record while speech models download.** Capture needs usable local storage and
+at least one authorized audio source, not a downloaded speech model. Automatic
+recording waits for the capture checks and your opt-in, and starts only for a
+current detected call. Audio before a successful start is not recoverable by
+Delia; saved recordings can wait for transcription locally.
 
 **Know what is coming.** Connect a supported calendar to see meeting details
 and prepare a brief from relevant earlier conversations. Calendar setup and

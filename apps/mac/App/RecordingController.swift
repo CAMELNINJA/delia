@@ -21,7 +21,7 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
         didSet {
             guard state == .idle && oldValue != .idle else { return }
             pauseState = .running; explicitlyPaused = false; pendingPauses = []; taken = nil; pausedOnce = false; stopsAtCallEnd = nil; stopMs = nil
-            heard = nil; pausedAt = 0
+            heard = nil; pausedAt = 0; pendingAdmission = nil
             didBecomeIdle?(); transcription?.captureEnded()
         }
     }
@@ -96,10 +96,11 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
     var didFinishStarting: (() -> Void)?
     /// What the controls say about recording: one plain sentence each, from the catalog; codes go only to the log.
     enum Notice: CaseIterable {
-        case pending, noSource, soundSystemStopped, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed
+        case setupWaiting, pending, noSource, soundSystemStopped, noSourceAtResume, saveFailed, rollbackFailed, recoveryFailed, microphoneWatchFailed
         case choiceNotSaved, lookupStalled
         var text: String {
             switch self {
+            case .setupWaiting: S.captureSetupWait()
             case .pending: S.capturePending()
             case .noSource: S.captureNoSource()
             case .soundSystemStopped: S.captureSoundSystem()
@@ -114,7 +115,7 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
         }
     }
     private(set) var notice: Notice?
-    var message: String { notice?.text ?? "" }
+    var message: String { notice == .setupWaiting && canStart ? "" : notice?.text ?? "" }
     private(set) var snapshots: [SourceSnapshot] = []
     private(set) var lastID: String?
     private(set) var pending: [ResumeCandidate] = []
@@ -146,6 +147,16 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
     /// `audioRetentionBytes` alone unless the app sets it from Settings (`connectRetention`).
     @ObservationIgnored var retentionLimits: @MainActor () -> (budget: Int64, before: Int64?)
     var allowed: () -> Set<CaptureSource> = { [] }
+    /// The app binds storage recovery, completed onboarding and selected source readiness.
+    /// Stand-alone capture fixtures keep the original injected device behavior.
+    @ObservationIgnored var startAllowed: @MainActor () -> Bool = { true }
+    var canStart: Bool { startAllowed() }
+    /// Automatic starts carry an episode/consent fence until the source has opened. Manual Record
+    /// has no such fence, and already accepted recordings are never stopped merely by opt-out.
+    @ObservationIgnored private var pendingAdmission: (@MainActor () -> Bool)?
+    func recheckPendingAdmission() {
+        if state == .starting && !stopAsked && pendingAdmission?() == false { stop() }
+    }
     /// The chosen microphone and whether the call's sound is recorded (recording R41), read at each Record and handed to
     /// the running recording by `choicesChanged()`.
     var preferredMicrophone: () -> String? = { nil }
@@ -201,8 +212,12 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
     /// detection starts it (detection R5). `event` is the calendar meeting a Record of a meeting names (calendar R10); the
     /// meeting taken names the note in place of the app or the time; `goesOn`, the next call's note going on from the last one,
     /// takes only that call's own meeting (detection R5).
-    func record(into draft: String? = nil, meeting: String? = nil, event: String? = nil, goesOn: Bool = false) {
+    func record(into draft: String? = nil, meeting: String? = nil, event: String? = nil, goesOn: Bool = false,
+                admission: (@MainActor () -> Bool)? = nil) {
         guard state == .idle else { stopOrRecordAsked?(); return }
+        guard canStart else { notice = .setupWaiting; return }
+        guard admission?() != false else { return }
+        pendingAdmission = admission
         let clock = CaptureClock(), startMs = nowMs(), token = UUID().uuidString
         generation = token; sequence = 0; note = nil; snapshots = []; attached = nil; pendingPauses = []; pausedOnce = false; stopsAtCallEnd = nil
         heard = nil; pausedAt = 0
@@ -225,6 +240,7 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
                 _ = try? await stopCapture(capture, at: clock.origin)
             }
             guard current(token) else { return }
+            if pendingAdmission?() == false { state = .idle; return }
             let date = Date(timeIntervalSince1970: Double(startMs) / 1000)
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
@@ -257,6 +273,12 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
             }
             guard current(token) else { return }
             note = saved; lastID = saved.header.id; noteChanged(saved)
+            if pendingAdmission?() == false {
+                let undone = await rollBack(saved.header.id)
+                guard current(token) else { return }
+                if undone { note = nil; lastID = nil } else { notice = .rollbackFailed }
+                state = .idle; return
+            }
             let id = saved.header.id, folder = try store.folder(id), config = config, name = name, permitted = recorded(allowed()), store = store
             let heardRms = heardRms ?? .infinity
             let capture = try await Task.detached(priority: .userInitiated) {
@@ -276,6 +298,9 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
             if latest != permitted { await capture.setPermissions(latest, revision: nextRevision()) }
             // Not started yet: the device list is watched from the start, whose failure fails it as any listener's does.
             try await capture.setPreferredMicrophone(uid: preferredMicrophone(), revision: nextRevision())
+            // The device-open boundary is after asynchronous storage and configuration work.
+            guard current(token, id: id), session === capture, state == .starting else { return }
+            if pendingAdmission?() == false { recheckPendingAdmission(); return }
             let opened = await startSession(capture)
             guard current(token, id: id), session === capture, state != .stopping else { return }
             guard opened else {
@@ -292,7 +317,7 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
                 session = nil; note = nil; lastID = nil; state = .idle; notice = undone ? reason : .rollbackFailed; return
             }
             if let tick = stopTick { await finish(at: tick) } else {
-                state = .recording
+                pendingAdmission = nil; state = .recording
                 transcription?.captureStarted(id: id, generation: token, read: { source in
                     let value = try await capture.live(source)
                     return TranscriptionSlice(start: value.start, samples: value.samples)
@@ -416,11 +441,12 @@ struct RecordingQuiet: Equatable { var heardMs = 0; var callSoundMs: Int?; var b
             // No source delivered sound, though each may have enrolled and attached: nothing was recorded, so Record
             // failed (R25) and the note is a draft again, never a failed recording whose audio is "kept".
             if !result.sources.contains(where: \.info.received) {
+                let cancelled = pendingAdmission?() == false
                 let undone = await rollBack(id)
                 let reason = await noSourceNotice(capture)
                 guard current(token, id: id) else { return }
                 note = nil; lastID = nil; session = nil; state = .idle
-                notice = undone ? reason : .rollbackFailed; return
+                notice = undone ? (cancelled ? nil : reason) : .rollbackFailed; return
             }
             commitMeeting(token, id)
             // Note R25: why it stopped, once the recording has stopped and before the save that makes it processing or failed, so

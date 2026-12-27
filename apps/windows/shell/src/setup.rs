@@ -4,7 +4,9 @@
 use crate::strings::s;
 use delia_audio::{OpenError, Probe, Source, probe};
 use delia_core::log::log;
-use delia_core::setup::{SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, enough_disk};
+use delia_core::setup::{
+    SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, capture_checks_ready, enough_disk,
+};
 #[cfg(any(windows, test))]
 use delia_core::version::version_at_least;
 use delia_net::{Http, NetError, install_set_until, set_installed};
@@ -26,6 +28,11 @@ use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 /// A new step goes here and into `run_step`; a step that downloads a model set goes into `model_set` instead.
 /// The device tests come before the model steps, which hold their slots while they wait to download (R17), and the
 /// small diarizer comes first among the models, so a note made meanwhile still tells voices apart.
+const AI_ASSISTANTS: &str = "ai-assistants";
+// A completed marker preserves an unanswered invitation across launches, while an old fully set-up installation
+// migrates to Skipped without reopening first-run setup. It is not a visible step or a model dependency.
+const ASSISTANTS_INTRODUCED: &str = "ai-assistants-introduced";
+
 const STEPS: &[(&str, bool, &[&str])] = &[
     ("os-version", false, &[]),
     ("disk-space", false, &[]),
@@ -33,6 +40,7 @@ const STEPS: &[(&str, bool, &[&str])] = &[
     ("system-audio-test", false, &[]),
     ("model-diarizer", false, &["disk-space"]),
     ("model-parakeet", false, &["disk-space"]),
+    (AI_ASSISTANTS, true, &[]),
 ];
 
 /// The model set a step installs: the set `shared/config/speech.json` names for the engine and for the diarizer, so
@@ -196,6 +204,7 @@ struct SetupChanged<'a> {
 
 pub struct Setup {
     runner: Mutex<SetupRunner>,
+    mic_recheck: AtomicBool,
     /// The number of the last `setup-changed` event. It only grows while `runner` is locked, so the numbers
     /// follow the order of the changes.
     sent: AtomicU64,
@@ -234,6 +243,7 @@ impl Setup {
         remove_replaced(&models);
         Ok(Setup {
             runner: Mutex::new(runner),
+            mic_recheck: AtomicBool::new(false),
             sent: AtomicU64::new(0),
             progress: Mutex::new(BTreeMap::new()),
             update: Mutex::new(None),
@@ -247,6 +257,40 @@ impl Setup {
 
     pub fn is_complete(&self) -> bool {
         self.lock().is_complete()
+    }
+
+    /// The optional invitation does not hold background downloads or login registration.
+    pub(crate) fn technical_complete(&self) -> bool {
+        technical_complete(&self.lock().states())
+    }
+
+    /// Setup readiness for unattended capture is independent of model/assistant readiness.
+    pub(crate) fn capture_ready(&self, call_sound: bool) -> bool {
+        let runner = self.lock();
+        !self.mic_recheck.load(Ordering::SeqCst)
+            && capture_checks_ready(&runner.states(), call_sound)
+    }
+
+    /// A changed selected source or restored permission requires a fresh probe, not the previous source's result.
+    /// A probe already running finishes first, then one new probe is scheduled before readiness is announced.
+    pub(crate) fn mark_microphone_changed(&self) {
+        self.mic_recheck.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn recheck_microphone(&self, app: &AppHandle) {
+        self.mark_microphone_changed();
+        self.apply(app, SetupEvent::Start);
+    }
+
+    pub(crate) fn microphone_denied(&self, app: &AppHandle) {
+        let was_ready = self
+            .lock()
+            .states()
+            .iter()
+            .any(|(id, state)| id == "mic-test" && *state == StepState::Done);
+        if was_ready {
+            self.recheck_microphone(app);
+        }
     }
 
     /// R17: a note records or waits while the engine is missing, so its set downloads next.
@@ -297,7 +341,9 @@ impl Setup {
             notes.notes.engines_changed();
         }
         // R18, at launch too, through `Start`.
-        if self.is_complete() {
+        // Readiness is rechecked by the detector after setup releases its runner lock.
+        crate::detection::setup_changed();
+        if self.technical_complete() {
             crate::login::setup_complete(app);
             // Summary R30: the file the engine on this PC writes with downloads by itself, after the speech sets.
             crate::local_download::start(app);
@@ -311,10 +357,13 @@ impl Setup {
     /// start.
     fn apply_locked(&self, app: &AppHandle, event: SetupEvent) -> (Vec<StepView>, Vec<SetupEvent>) {
         let mut runner = self.lock();
-        let effects = runner.handle(event);
+        let mut effects = runner.handle(event);
+        effects.extend(recheck_microphone_step(&mut runner, &self.mic_recheck));
         let states = runner.states();
+        let mut persisted = states.clone();
+        persisted.push((ASSISTANTS_INTRODUCED.to_string(), StepState::Done));
         if self.writable
-            && let Err(e) = save_setup_state(&self.dir, &states)
+            && let Err(e) = save_setup_state(&self.dir, &persisted)
         {
             log("could not save the setup state", &[("error", &e)]);
         }
@@ -503,7 +552,7 @@ impl Setup {
             .find(|(id, _)| id == engine_step())
             .map(|(_, state)| state);
         wanted_set(
-            runner.is_complete(),
+            technical_complete(&runner.states()),
             step.as_ref(),
             |set| set_installed(models, set),
             free_bytes(self.dir.root()).ok(),
@@ -535,6 +584,35 @@ fn wanted_set(
         && !call
         && metered() == Some(false))
     .then_some(set)
+}
+
+fn recheck_microphone_step(runner: &mut SetupRunner, pending: &AtomicBool) -> Vec<SetupEffect> {
+    let state = runner
+        .states()
+        .into_iter()
+        .find(|(id, _)| id == "mic-test")
+        .map(|(_, state)| state);
+    let event = match state {
+        Some(StepState::Done | StepState::Skipped) => SetupEvent::Rerun("mic-test".into()),
+        Some(StepState::Failed(_)) => SetupEvent::Retry("mic-test".into()),
+        _ => return Vec::new(),
+    };
+    if pending.swap(false, Ordering::SeqCst) {
+        runner.handle(event)
+    } else {
+        Vec::new()
+    }
+}
+
+pub(crate) fn technical_complete(states: &[(String, StepState)]) -> bool {
+    STEPS
+        .iter()
+        .filter(|&&(id, ..)| id != AI_ASSISTANTS)
+        .all(|&(id, ..)| {
+            states.iter().any(|(step, state)| {
+                step == id && matches!(state, StepState::Done | StepState::Skipped)
+            })
+        })
 }
 
 fn defs() -> Vec<StepDef> {
@@ -611,8 +689,19 @@ pub(crate) fn launch_runner(
     saved: &BTreeMap<String, StepState>,
     installed: impl Fn(&str) -> bool,
 ) -> Result<SetupRunner, String> {
-    let mut runner = SetupRunner::new(defs(), CONFIG.max_parallel, saved)?;
-    for id in steps_to_rerun(saved, installed) {
+    let mut saved = saved.clone();
+    let states = saved
+        .iter()
+        .map(|(id, state)| (id.clone(), state.clone()))
+        .collect::<Vec<_>>();
+    if !saved.contains_key(AI_ASSISTANTS)
+        && !saved.contains_key(ASSISTANTS_INTRODUCED)
+        && technical_complete(&states)
+    {
+        saved.insert(AI_ASSISTANTS.to_string(), StepState::Skipped);
+    }
+    let mut runner = SetupRunner::new(defs(), CONFIG.max_parallel, &saved)?;
+    for id in steps_to_rerun(&saved, installed) {
         runner.handle(SetupEvent::Rerun(id));
     }
     Ok(runner)
@@ -1377,5 +1466,127 @@ pub(crate) mod tests {
             wanted_set(false, done, earlier_sets, room, false, free).is_none(),
             "setup is not complete, as with a check that failed"
         );
+    }
+}
+
+#[cfg(test)]
+mod assistant_setup_tests {
+    use super::*;
+
+    #[test]
+    fn optional_invitation_survives_new_setup_restart_and_old_completed_installation_stays_complete()
+     {
+        let mut saved: BTreeMap<String, StepState> = STEPS
+            .iter()
+            .filter(|&&(id, ..)| id != AI_ASSISTANTS)
+            .map(|&(id, ..)| (id.to_string(), StepState::Done))
+            .collect();
+        let old = launch_runner(&saved, |_| true).unwrap();
+        assert!(old.is_complete());
+        assert!(
+            old.states()
+                .iter()
+                .any(|(id, state)| { id == AI_ASSISTANTS && *state == StepState::Skipped })
+        );
+        saved.insert(ASSISTANTS_INTRODUCED.to_string(), StepState::Done);
+        let mut new = launch_runner(&saved, |_| true).unwrap();
+        assert!(technical_complete(&new.states()));
+        assert!(!new.is_complete());
+        new.handle(SetupEvent::Start);
+        assert!(
+            new.states()
+                .iter()
+                .any(|(id, state)| { id == AI_ASSISTANTS && *state == StepState::WaitingForUser })
+        );
+        new.handle(SetupEvent::UserSkipped(AI_ASSISTANTS.to_string()));
+        assert!(new.is_complete());
+        let mut new = launch_runner(&saved, |_| true).unwrap();
+        new.handle(SetupEvent::Start);
+        new.handle(SetupEvent::UserCompleted(AI_ASSISTANTS.to_string()));
+        assert!(new.is_complete());
+        let mut fresh = launch_runner(&BTreeMap::new(), |_| false).unwrap();
+        fresh.handle(SetupEvent::Start);
+        assert!(!technical_complete(&fresh.states()));
+        assert!(
+            fresh
+                .states()
+                .iter()
+                .any(|(id, state)| { id == AI_ASSISTANTS && *state == StepState::WaitingForUser })
+        );
+    }
+}
+
+#[cfg(test)]
+mod first_run_storage_tests {
+    use super::*;
+
+    #[test]
+    fn review_and_skip_are_saved_and_reloaded_without_changing_technical_readiness() {
+        let root =
+            std::env::temp_dir().join(format!("delia-first-run-assistants-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = DataDir::at(root.clone()).unwrap();
+        let settings = delia_store::settings::load_settings(&dir);
+        assert!(!settings.mcp_server);
+        let settings_path = dir.root().join("settings.json");
+        let access_before = std::fs::read(&settings_path).unwrap();
+        let mut saved: BTreeMap<String, StepState> = STEPS
+            .iter()
+            .filter(|&&(id, ..)| id != AI_ASSISTANTS)
+            .map(|&(id, ..)| (id.to_string(), StepState::Done))
+            .collect();
+        saved.insert(ASSISTANTS_INTRODUCED.to_string(), StepState::Done);
+        let mut runner = launch_runner(&saved, |_| true).unwrap();
+        runner.handle(SetupEvent::Start);
+        let mut states = runner.states();
+        states.push((ASSISTANTS_INTRODUCED.to_string(), StepState::Done));
+        save_setup_state(&dir, &states).unwrap();
+        let loaded = load_setup_state(&dir).unwrap();
+        assert!(!launch_runner(&loaded, |_| true).unwrap().is_complete());
+        assert!(technical_complete(&states));
+        for (event, expected) in [
+            (
+                SetupEvent::UserSkipped(AI_ASSISTANTS.to_string()),
+                StepState::Skipped,
+            ),
+            (
+                SetupEvent::UserCompleted(AI_ASSISTANTS.to_string()),
+                StepState::Done,
+            ),
+        ] {
+            let mut runner = launch_runner(&loaded, |_| true).unwrap();
+            runner.handle(SetupEvent::Start);
+            runner.handle(event);
+            let mut states = runner.states();
+            states.push((ASSISTANTS_INTRODUCED.to_string(), StepState::Done));
+            save_setup_state(&dir, &states).unwrap();
+            let reloaded = load_setup_state(&dir).unwrap();
+            assert_eq!(reloaded[AI_ASSISTANTS], expected);
+            assert!(technical_complete(&states));
+            assert!(launch_runner(&reloaded, |_| true).unwrap().is_complete());
+            assert_eq!(std::fs::read(&settings_path).unwrap(), access_before);
+            assert!(!delia_store::settings::mcp_server_on(dir.root()));
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn source_changed_during_a_probe_requires_one_new_probe_before_readiness() {
+        let mut runner = launch_runner(&BTreeMap::new(), |_| false).unwrap();
+        runner.handle(SetupEvent::Start);
+        let pending = AtomicBool::new(true);
+        assert!(recheck_microphone_step(&mut runner, &pending).is_empty());
+        assert!(pending.load(Ordering::SeqCst));
+        runner.handle(SetupEvent::Finished("mic-test".into()));
+        recheck_microphone_step(&mut runner, &pending);
+        assert!(!pending.load(Ordering::SeqCst));
+        let state = runner
+            .states()
+            .into_iter()
+            .find(|(id, _)| id == "mic-test")
+            .unwrap()
+            .1;
+        assert!(matches!(state, StepState::Pending | StepState::Running));
+        assert!(recheck_microphone_step(&mut runner, &pending).is_empty());
     }
 }

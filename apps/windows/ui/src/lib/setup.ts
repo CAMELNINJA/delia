@@ -35,6 +35,11 @@ export function progress(steps: StepView[]): { done: number; total: number; comp
   return { done, total: steps.length, complete: done === steps.length };
 }
 
+/** The optional invite is not part of the technical progress meter. The full step list still keeps Setup reachable. */
+export function technicalProgress(steps: StepView[]) {
+  return progress(steps.filter((step) => step.id !== "ai-assistants"));
+}
+
 /** R14: Settings' Setup opens by itself while a step has failed. */
 export function failed(steps: StepView[]): boolean {
   return steps.some((s) => s.state === "failed");
@@ -55,7 +60,7 @@ export function summary(
   if (steps.length === 0) {
     return null;
   }
-  const { done, total, complete } = progress(steps);
+  const { done, total, complete } = technicalProgress(steps);
   if (!complete) {
     return { kind: "progress", done, total };
   }
@@ -86,6 +91,8 @@ export function actions(step: StepView, micDenied = false): Action[] {
 /** The step's name; every step the shell defines has a case here. */
 export function stepName(id: string): string {
   switch (id) {
+    case "ai-assistants":
+      return S.welcomeAssistantsTitle();
     case "os-version":
       return S.setupStepOsVersion();
     case "disk-space":
@@ -132,4 +139,15 @@ export function actionLabel(action: Action): string {
     case "openMicSettings":
       return S.permissionsOpenMicSettings();
   }
+}
+
+/** One invitation is visible while setup waits for the user's optional decision, never after review or skip. */
+export function assistantInvitation(steps: StepView[]): boolean {
+  return steps.some((step) => step.id === "ai-assistants" && step.state === "waitingForUser");
+}
+
+/** This line describes the automatic capture check, not model/assistant availability or a manual Record refusal. */
+export function captureChecksPending(steps: StepView[]): boolean {
+  const capture = ["os-version", "disk-space", "mic-test", "system-audio-test"];
+  return steps.some((step) => capture.includes(step.id) && (step.state === "pending" || step.state === "running"));
 }

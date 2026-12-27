@@ -2400,6 +2400,41 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn welcome_assistants_title() -> String {
+        let en = "Use your notes with AI assistants";
+        let ru = "Используйте заметки с ИИ-помощниками";
+        let es = "Usa tus notas con asistentes de IA";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn welcome_assistants_detail() -> String {
+        let en = "Opening setup does not grant access to your calls; you can skip this step.";
+        let ru = "Открытие настройки не даёт доступа к звонкам; этот шаг можно пропустить.";
+        let es = "Abrir la configuración no concede acceso a tus llamadas; puedes omitir este paso.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn welcome_assistants_skip() -> String {
+        let en = "Skip for now";
+        let ru = "Пропустить пока";
+        let es = "Omitir por ahora";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn welcome_assistants_open() -> String {
+        let en = "Open assistant setup";
+        let ru = "Открыть настройку помощников";
+        let es = "Abrir la configuración de asistentes";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn welcome_capture_wait() -> String {
+        let en = "Automatic recording waits for the audio and storage checks.";
+        let ru = "Автоматическая запись ждёт завершения проверки звука и хранилища.";
+        let es = "La grabación automática espera a que terminen las comprobaciones de audio y almacenamiento.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn home_recent() -> String {
         let en = "Recent notes";
         let ru = "Недавние заметки";
@@ -4826,6 +4861,13 @@ pub mod s {
         let en = "Record and transcribe calls locally";
         let ru = "Локальная запись и расшифровка звонков";
         let es = "Graba y transcribe llamadas localmente";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn record_continuation_deferred() -> String {
+        let en = "Delia could not confirm the next call. The current recording continues until Delia can check again or you stop it.";
+        let ru = "Не удалось подтвердить следующий звонок. Текущая запись продолжается до повторной проверки или вашей остановки.";
+        let es = "Delia no pudo confirmar la siguiente llamada. La grabación actual continúa hasta que Delia pueda comprobarlo de nuevo o la detengas.";
         pick(en, ru, es).to_string()
     }
 

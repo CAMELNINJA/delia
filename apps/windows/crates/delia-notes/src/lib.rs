@@ -1802,6 +1802,37 @@ impl Notes {
         Ok(CallEndStop::Stopped)
     }
 
+    /// A confirmed ended call whose continuation is not authorized or ready ends at this instant, uncut. No
+    /// samples already accepted into the old recording are lost to a speculative cut or an unauthorized next note.
+    /// Like the existing guarded stop, never take a different note or a recording the user paused meanwhile.
+    pub fn stop_running_whole(&self, id: &str, inferred: bool) -> Result<CallEndStop, ActionError> {
+        let (asked, end_ms) = (Instant::now(), delia_store::now_ms());
+        let (_ending, live) = {
+            let mut slot = self.inner.recorder.lock().unwrap();
+            match slot.take() {
+                None => return Err(ActionError::NotRecording),
+                Some(live)
+                    if live.recorder.id != id
+                        || live.recorder.paused()
+                        || (inferred && live.recorder.paused_once) =>
+                {
+                    *slot = Some(live);
+                    return Ok(CallEndStop::Refused);
+                }
+                Some(live) => (self.inner.saving_from(&live, asked), live),
+            }
+        };
+        self.end(live, asked, end_ms, None);
+        let why = StopFile {
+            reason: StopReason::CallEnded,
+        };
+        match self.inner.store.save_stop(id, &why) {
+            Ok(()) => (self.inner.emit)(NotesEvent::Changed(id.to_string())),
+            Err(e) => log("could not save why a recording stopped", &[("error", &e)]),
+        }
+        Ok(CallEndStop::Stopped)
+    }
+
     /// Detection R5's continuation: a new note titled `title` starts recording while the recording of `id` goes on in
     /// the slot, so a Stop or a Pause meanwhile still reaches it; once the new devices are open, the two swap in one
     /// step, while that recording is still the slot's, not paused, or for an `inferred` stop never paused, and it then
@@ -2956,6 +2987,58 @@ mod tests {
         );
         assert_eq!(notes.status().recording, None);
         assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        drop(notes);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    // spec: detection R5
+    #[test]
+    fn an_unapproved_continuation_finishes_only_the_old_unpaused_note_uncut() {
+        let (root, notes, _) = counted_notes(
+            "stop-whole-unapproved-continuation",
+            Arc::new(Parakeet(AtomicBool::new(false))),
+            |store, id| Recorder::start_with(store, id, |_| None),
+        );
+        assert_eq!(
+            notes.stop_running_whole("none", false),
+            Err(ActionError::NotRecording)
+        );
+        let id = recording_in_slot(&notes);
+        notes.set_my_notes(&id, "Keep the agenda".into()).unwrap();
+        assert_eq!(
+            notes.stop_running_whole("other", false),
+            Ok(CallEndStop::Refused)
+        );
+        notes.pause().unwrap();
+        assert_eq!(
+            notes.stop_running_whole(&id, false),
+            Ok(CallEndStop::Refused)
+        );
+        notes.stop().unwrap();
+        assert!(notes.wait_idle(Duration::from_secs(30)));
+        let id = recording_in_slot(&notes);
+        notes.set_my_notes(&id, "Keep the agenda".into()).unwrap();
+        notes
+            .inner
+            .recorder
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .recorder
+            .paused_once = true;
+        assert_eq!(
+            notes.stop_running_whole(&id, true),
+            Ok(CallEndStop::Refused)
+        );
+        assert_eq!(
+            notes.stop_running_whole(&id, false),
+            Ok(CallEndStop::Stopped)
+        );
+        assert_eq!(notes.status().recording, None);
+        assert_eq!(notes.get(&id).unwrap().status, NoteStatus::Processing);
+        assert_eq!(notes.get(&id).unwrap().my_notes, "Keep the agenda");
         assert!(notes.wait_idle(Duration::from_secs(30)));
         drop(notes);
         let _ = std::fs::remove_dir_all(root);

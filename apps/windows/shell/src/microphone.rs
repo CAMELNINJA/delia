@@ -8,7 +8,7 @@ use delia_audio::Microphone;
 use delia_store::settings::{ChosenMicrophone, Settings, save_settings};
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 /// The answer of `microphone_get`: the choice and what the user may choose now. The list is read when asked; nothing
 /// watches it meanwhile.
@@ -59,15 +59,24 @@ pub fn microphone_get(state: State<NotesState>) -> MicrophoneView {
 /// next check, a paused one at Resume.
 #[tauri::command(async)]
 pub fn microphone_set(
+    app: AppHandle,
     state: State<NotesState>,
     chosen: Option<ChosenMicrophone>,
 ) -> Result<(), String> {
     let mut settings = state.settings.lock().unwrap();
+    let changed_source = settings.microphone != chosen;
     let mut changed = settings.clone();
     changed.microphone = chosen;
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    if changed_source {
+        app.state::<crate::setup::Setup>().mark_microphone_changed();
+    }
     delia_audio::choose_microphone(taken(changed.microphone.as_ref()));
     *settings = changed;
+    drop(settings);
+    if changed_source {
+        app.state::<crate::setup::Setup>().recheck_microphone(&app);
+    }
     Ok(())
 }
 
@@ -86,6 +95,8 @@ pub fn call_sound_set(state: State<NotesState>, on: bool) -> Result<(), String> 
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
     delia_audio::record_call_sound(on);
     *settings = changed;
+    drop(settings);
+    crate::detection::setup_changed();
     Ok(())
 }
 

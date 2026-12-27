@@ -19,6 +19,30 @@ pub enum StepState {
     Skipped,
 }
 
+/// Setup R13/R16: unattended entry can begin once durable-storage checks and the applicable audio probes have
+/// finished and at least one configured source passed. Models and optional assistant setup do not gate capture.
+/// An explicit Record still takes the recorder's actual open/save path, which can succeed with one source.
+pub fn capture_checks_ready(states: &[(String, StepState)], call_sound: bool) -> bool {
+    let state = |id: &str| {
+        states
+            .iter()
+            .find(|(step, _)| step == id)
+            .map(|(_, state)| state)
+    };
+    let done = |id: &str| state(id) == Some(&StepState::Done);
+    let finished = |id: &str| {
+        matches!(
+            state(id),
+            Some(StepState::Done | StepState::Skipped | StepState::Failed(_))
+        )
+    };
+    done("os-version")
+        && done("disk-space")
+        && finished("mic-test")
+        && (!call_sound || finished("system-audio-test"))
+        && (done("mic-test") || (call_sound && done("system-audio-test")))
+}
+
 pub enum SetupEvent {
     Start,
     Finished(String),
@@ -300,5 +324,44 @@ mod tests {
         assert!(enough_disk(5_000_000_000, 5_000_000_000));
         assert!(!enough_disk(4_999_999_999, 5_000_000_000));
         assert!(enough_disk(u64::MAX, 5_000_000_000));
+    }
+}
+
+#[cfg(test)]
+mod capture_readiness_tests {
+    use super::{StepState, capture_checks_ready};
+
+    #[test]
+    fn unattended_capture_waits_for_real_sources_and_storage_not_models_or_optional_setup() {
+        let states = |mic, system, disk| {
+            [
+                ("os-version".into(), StepState::Done),
+                ("disk-space".into(), disk),
+                ("mic-test".into(), mic),
+                ("system-audio-test".into(), system),
+                ("model-parakeet".into(), StepState::Running),
+                ("ai-assistants".into(), StepState::WaitingForUser),
+            ]
+        };
+        use StepState::*;
+        assert!(!capture_checks_ready(&states(Running, Done, Done), true));
+        assert!(!capture_checks_ready(&states(Done, Running, Done), true));
+        assert!(!capture_checks_ready(
+            &states(Done, Done, Failed("space".into())),
+            true
+        ));
+        assert!(!capture_checks_ready(&states(Done, Done, Skipped), true));
+        assert!(capture_checks_ready(&states(Done, Done, Done), true));
+        assert!(capture_checks_ready(
+            &states(Failed("denied".into()), Done, Done),
+            true
+        ));
+        assert!(!capture_checks_ready(
+            &states(Failed("denied".into()), Done, Done),
+            false
+        ));
+        assert!(capture_checks_ready(&states(Done, Running, Done), false));
+        assert!(!capture_checks_ready(&states(Skipped, Skipped, Done), true));
+        assert!(!capture_checks_ready(&[], true));
     }
 }

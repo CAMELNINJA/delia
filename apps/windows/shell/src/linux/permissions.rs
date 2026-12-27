@@ -14,11 +14,13 @@ pub(crate) fn microphone_denied() -> bool {
 #[tauri::command(async)]
 pub fn permissions_check(app: AppHandle) -> bool {
     let denied = microphone_denied();
-    if LAST.swap(denied, Ordering::SeqCst)
-        && !denied
-        && let Some(setup) = app.try_state::<Setup>()
-    {
-        setup.retry_failed(&app, "mic-test");
+    let was = LAST.swap(denied, Ordering::SeqCst);
+    if let Some(setup) = app.try_state::<Setup>() {
+        if denied {
+            setup.microphone_denied(&app);
+        } else if was {
+            setup.retry_failed(&app, "mic-test");
+        }
     }
     denied
 }

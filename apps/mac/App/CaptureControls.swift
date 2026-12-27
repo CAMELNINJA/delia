@@ -18,7 +18,7 @@ struct CaptureControls: View {
         VStack(alignment: .leading) {
             HStack {
                 Button(recording.state == .idle ? S.recordStart() : S.recordStop()) { toggleRecording(runtime, library) }
-                    .disabled(recording.stopAsked)
+                    .disabled(recording.stopAsked || (recording.state == .idle && !recording.canStart))
                 if !menu { MicrophoneButton(runtime: runtime) }
             }
             if recording.state == .recording {
@@ -78,16 +78,17 @@ func sourceWarnings(_ source: CaptureSource, snapshot: SourceSnapshot?, checkFai
 /// the one page that says why whatever page the window last showed, and calls `failed` once, which shows the window; the start
 /// is watched by observation, not polled.
 @MainActor func recordFromIsland(_ recording: RecordingController, library: NotesLibrary, meeting: String? = nil, event: String? = nil,
-                                 goesOn: Bool = false, failed: @escaping @MainActor () -> Void) {
-    if let meeting { recording.record(meeting: meeting, event: event, goesOn: goesOn) } else { recording.record(into: library.recordTarget, event: event) }
+                                 goesOn: Bool = false, admission: (@MainActor () -> Bool)? = nil, failed: @escaping @MainActor () -> Void) {
+    if let meeting { recording.record(meeting: meeting, event: event, goesOn: goesOn, admission: admission) } else { recording.record(into: library.recordTarget, event: event, admission: admission) }
     if recording.state == .starting { watchStart(recording) { library.selection = .page(.home); failed() } }
+    else if recording.state == .idle { library.selection = .page(.home); failed() }
 }
 @MainActor private func watchStart(_ recording: RecordingController, failed: @escaping @MainActor () -> Void) {
     withObservationTracking { _ = recording.state } onChange: {
         Task { @MainActor in
             switch recording.state {
             case .starting: watchStart(recording, failed: failed)
-            case .idle: failed()
+            case .idle: if recording.notice != nil { failed() }
             case .recording, .stopping: break
             }
         }

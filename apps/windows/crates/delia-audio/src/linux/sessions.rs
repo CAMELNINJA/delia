@@ -22,6 +22,7 @@ impl SessionWatch {
         self.server.state().map(|s| Holding {
             names: s.holding(),
             stale: false,
+            whole: true,
         })
     }
 }
@@ -31,6 +32,7 @@ impl SessionWatch {
 pub struct Holding {
     pub names: Vec<String>,
     pub stale: bool,
+    pub whole: bool,
 }
 
 pub fn process_name(pid: u32) -> Option<String> {

@@ -1,9 +1,10 @@
 <script lang="ts">
   // Setup's progress as Home and the Notes page show it (setup R13): a summary that links to Setup, then "Ready" until
   // the next launch. It asks nothing; the steps and their actions are on Setup and in Settings (R14).
-  import { COMPLETE_AT_LAUNCH, summary } from "../lib/setup.ts";
+  import { COMPLETE_AT_LAUNCH, assistantInvitation, captureChecksPending, summary } from "../lib/setup.ts";
   import type { StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
+  import AssistantsInvitation from "./AssistantsInvitation.svelte";
 
   let { steps }: { steps: StepView[] } = $props();
 
@@ -14,6 +15,12 @@
   <p class="setup-summary"><a href="#setup">{S.setupSummary(String(shown.done), String(shown.total))}</a></p>
 {:else if shown?.kind === "ready"}
   <p class="setup-summary" role="status">{S.setupReady()}</p>
+{/if}
+{#if captureChecksPending(steps)}
+  <p class="setup-summary">{S.welcomeCaptureWait()}</p>
+{/if}
+{#if assistantInvitation(steps)}
+  <AssistantsInvitation />
 {/if}
 
 <style>

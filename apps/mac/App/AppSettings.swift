@@ -55,7 +55,7 @@ struct MacSettings: Codable, Equatable, Sendable {
     /// The default template, nil for the first built in (summary R20).
     var summaryTemplate: String?
     /// "Let AI apps read my calls", which the helper for AI apps reads (mcp R1, R2); on until turned off (owner, 2026-11-19).
-    var mcpServer = true
+    var mcpServer = false
     /// Whether each engine writes a ready note's summary by itself, by its id, Apple's model as `apple`, with the host its
     /// address had when it was set (summary R25); an engine with no entry takes the default of `autoOn`.
     private(set) var summaryAuto: [String: AutoChoice] = [:]
@@ -108,8 +108,8 @@ struct MacSettings: Codable, Equatable, Sendable {
         summaryEngine = (try? c.decodeIfPresent(String.self, forKey: .summaryEngine)) ?? nil
         summaryEngines = (try? c.decodeIfPresent([String: EngineSetting].self, forKey: .summaryEngines)) ?? [:]
         summaryTemplate = (try? c.decodeIfPresent(String.self, forKey: .summaryTemplate)) ?? nil
-        // On when the file has none; anything but true or false is off, never a file set aside, as the helper reads it.
-        mcpServer = c.contains(.mcpServer) ? (try? c.decode(Bool.self, forKey: .mcpServer)) ?? false : true
+        // Off when absent or invalid; preserve an explicitly saved Boolean, without setting the file aside.
+        mcpServer = (try? c.decode(Bool.self, forKey: .mcpServer)) ?? false
         // Entry by entry: one of another shape is held as it parsed, never read as on; a value that is no object is none.
         for (id, value) in (try? c.decodeIfPresent([String: HeldJSON].self, forKey: .summaryAuto)) ?? [:] {
             if let choice = AutoChoice(value) { summaryAuto[id] = choice } else { summaryAutoHeld[id] = value }
@@ -226,7 +226,7 @@ struct EngineSetting: Codable, Equatable, Sendable {
     /// A missing file is the defaults. An invalid one is renamed `.bad` and the defaults apply. One that cannot be
     /// read, or an invalid one that cannot be renamed, is left alone; the defaults apply and saves are refused for
     /// this launch (R28). After such a file, the AI apps switch is off until the user turns it on; a first launch, or a
-    /// file from before the switch, saves it on, its default, so the helper, which takes only a saved `true`, reads it
+    /// file from before the switch, saves it off, its default, so the helper, which takes only a saved `true`, reads it
     /// (mcp R1). `write` is `writeAtomic` unless a test holds it.
     init(dir: DataDir, write: @escaping @Sendable (Data, URL) throws -> Void = { try writeAtomic($0, to: $1) }) {
         file = dir.root.appending(path: "settings.json")
