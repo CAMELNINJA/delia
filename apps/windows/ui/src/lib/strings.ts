@@ -1268,6 +1268,54 @@ export const S = {
     const es = "Esta llamada es demasiado larga para este motor, incluso leída por partes.";
     return pick(en, ru, es);
   },
+  mcpOpenAssistants(): string {
+    const en = "Connect AI assistants";
+    const ru = "Подключить ИИ-помощников";
+    const es = "Conectar asistentes de IA";
+    return pick(en, ru, es);
+  },
+  mcpAssistantsIntro(): string {
+    const en = "Use your saved meeting notes in Claude Code, Codex and other AI apps.";
+    const ru = "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях.";
+    const es = "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA.";
+    return pick(en, ru, es);
+  },
+  mcpAccessOn(): string {
+    const en = "Saved call access: On";
+    const ru = "Доступ к сохранённым звонкам: включён";
+    const es = "Acceso a llamadas guardadas: activado";
+    return pick(en, ru, es);
+  },
+  mcpAccessOff(): string {
+    const en = "Saved call access: Off";
+    const ru = "Доступ к сохранённым звонкам: выключен";
+    const es = "Acceso a llamadas guardadas: desactivado";
+    return pick(en, ru, es);
+  },
+  mcpReadOnlyScope(): string {
+    const en = "Connected apps can read all ready saved calls, but cannot edit notes or read audio.";
+    const ru = "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио.";
+    const es = "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio.";
+    return pick(en, ru, es);
+  },
+  mcpRevokeDetail(): string {
+    const en = "Turning access off stops future reads but cannot recall copies already read.";
+    const ru = "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии.";
+    const es = "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas.";
+    return pick(en, ru, es);
+  },
+  mcpSetupEnablesAccess(): string {
+    const en = "Connect and Copy turn access on if it is off.";
+    const ru = "Подключение и копирование включают доступ, если он выключен.";
+    const es = "Conectar y Copiar activan el acceso si está desactivado.";
+    return pick(en, ru, es);
+  },
+  mcpSeparateSummaryEngine(): string {
+    const en = "Connecting AI apps is separate from Delia's summary engine.";
+    const ru = "Подключение ИИ-приложений не связано с движком резюме Delia.";
+    const es = "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia.";
+    return pick(en, ru, es);
+  },
   mcpHeading(): string {
     const en = "AI apps";
     const ru = "ИИ-приложения";
@@ -1278,12 +1326,6 @@ export const S = {
     const en = "Let AI apps read my calls";
     const ru = "Разрешить ИИ-приложениям читать мои звонки";
     const es = "Permitir que las aplicaciones de IA lean mis llamadas";
-    return pick(en, ru, es);
-  },
-  mcpDetail(): string {
-    const en = "AI apps on this computer, such as Claude Code, can list, search and read your saved calls through Delia's MCP server.";
-    const ru = "ИИ-приложения на этом компьютере, например Claude Code, смогут через MCP-сервер Delia видеть список ваших звонков, искать в них и читать их.";
-    const es = "Las aplicaciones de IA de esta computadora, como Claude Code, pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas a través del servidor MCP de Delia.";
     return pick(en, ru, es);
   },
   mcpProvider(): string {

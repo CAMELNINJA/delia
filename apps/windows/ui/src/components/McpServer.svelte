@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  // Settings › AI apps (docs/specs/mcp.md R1): the local MCP server's switch, the sentence that an app the user
+  // Connect AI assistants (docs/specs/mcp.md R1): the local MCP server's switch, the sentence that an app the user
   // connects can send what it reads to its own provider, and a row for each AI app, the ones found on this PC first:
   // Connect runs the app's own command or opens its install link, Choose… names its program when it was not found,
   // and Copy gives what to paste into it. Connect and Copy turn the switch on first.
@@ -22,6 +22,7 @@
   let on = $state<boolean | null>(null);
   let rows = $state<AppRow[]>([]);
   let error = $state<string | null>(null);
+  let savingAccess = $state(0);
 
   // Saved in the order clicked, as the other switches are; the switch then shows what is saved.
   const saved = pillSwitch(
@@ -35,9 +36,18 @@
     (e) => (error = e),
   );
 
+  async function saveAccess(next: boolean) {
+    savingAccess++;
+    try {
+      return await saved.change(next);
+    } finally {
+      savingAccess--;
+    }
+  }
+
   function change(next: boolean) {
     error = null;
-    void saved.change(next);
+    void saveAccess(next);
   }
 
   async function connect(row: AppRow, choose: boolean) {
@@ -49,7 +59,7 @@
     outcomes[row.id] = undefined;
     try {
       // Turned on as a click on the switch does, in its order, so a later Off revokes it; a failed save stops here.
-      if (await saved.change(true)) {
+      if (await saveAccess(true)) {
         const connected = await invoke<Connected>("mcp_connect", { id: row.id, choose });
         outcomes[row.id] = connected;
       }
@@ -66,7 +76,7 @@
     // Its turn at the clipboard starts at the click, so a later copy anywhere wins (note R27).
     const current = clipboardTurn();
     try {
-      if ((await saved.change(true)) && current()) {
+      if ((await saveAccess(true)) && current()) {
         await navigator.clipboard.writeText(row.copy);
         outcomes[row.id] = "copied";
       }
@@ -80,7 +90,7 @@
   });
 </script>
 
-<h3>{S.mcpHeading()}</h3>
+<h2>{S.mcpHeading()}</h2>
 <label>
   <input
     type="checkbox"
@@ -92,7 +102,12 @@
   />
   {S.mcpSwitch()}
 </label>
-<p class="detail" id="mcp-detail">{S.mcpDetail()}</p>
+{#if on !== null && savingAccess === 0 && error === null}
+  <p class="access-status" role="status">{on ? S.mcpAccessOn() : S.mcpAccessOff()}</p>
+{/if}
+<p class="detail" id="mcp-detail">{S.mcpReadOnlyScope()}</p>
+<p class="detail">{S.mcpRevokeDetail()}</p>
+<p class="detail">{S.mcpSetupEnablesAccess()}</p>
 <p class="warning">{S.mcpProvider()}</p>
 <ul class="apps">
   {#each rows as row (row.id)}
@@ -146,6 +161,9 @@
 {/if}
 
 <style>
+  .access-status {
+    font-weight: 600;
+  }
   .apps {
     list-style: none;
     margin: 8px 0 0;

@@ -1,5 +1,5 @@
 // Spec: docs/specs/mcp.md
-// R1: Settings › AI apps: a row for each AI app, its name, and the line Connect or Copy leaves under it.
+// R1: Connect AI assistants: a row for each AI app, its name, and the line Connect or Copy leaves under it.
 
 import { S } from "./strings.ts";
 

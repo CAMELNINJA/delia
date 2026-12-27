@@ -2094,6 +2094,78 @@
         "mac"
       ]
     },
+    "mcp.open-assistants": {
+      "en": "Connect AI assistants",
+      "ru": "Подключить ИИ-помощников",
+      "es": "Conectar asistentes de IA",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.assistants-intro": {
+      "en": "Use your saved meeting notes in Claude Code, Codex and other AI apps.",
+      "ru": "Используйте сохранённые заметки о встречах в Claude Code, Codex и других ИИ-приложениях.",
+      "es": "Usa tus notas de reuniones guardadas en Claude Code, Codex y otras aplicaciones de IA.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.access-on": {
+      "en": "Saved call access: On",
+      "ru": "Доступ к сохранённым звонкам: включён",
+      "es": "Acceso a llamadas guardadas: activado",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.access-off": {
+      "en": "Saved call access: Off",
+      "ru": "Доступ к сохранённым звонкам: выключен",
+      "es": "Acceso a llamadas guardadas: desactivado",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.read-only-scope": {
+      "en": "Connected apps can read all ready saved calls, but cannot edit notes or read audio.",
+      "ru": "Подключённые приложения могут читать все готовые сохранённые звонки, но не могут изменять заметки или читать аудио.",
+      "es": "Las aplicaciones conectadas pueden leer todas las llamadas guardadas y listas, pero no modificar notas ni leer el audio.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.revoke-detail": {
+      "en": "Turning access off stops future reads but cannot recall copies already read.",
+      "ru": "Отключение доступа прекращает новые чтения, но не отзывает ранее полученные копии.",
+      "es": "Desactivar el acceso impide nuevas lecturas, pero no recupera las copias ya leídas.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.setup-enables-access": {
+      "en": "Connect and Copy turn access on if it is off.",
+      "ru": "Подключение и копирование включают доступ, если он выключен.",
+      "es": "Conectar y Copiar activan el acceso si está desactivado.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
+    "mcp.separate-summary-engine": {
+      "en": "Connecting AI apps is separate from Delia's summary engine.",
+      "ru": "Подключение ИИ-приложений не связано с движком резюме Delia.",
+      "es": "Conectar aplicaciones de IA es independiente del motor de resúmenes de Delia.",
+      "platforms": [
+        "windows",
+        "mac"
+      ]
+    },
     "mcp.heading": {
       "en": "AI apps",
       "ru": "ИИ-приложения",
@@ -2110,14 +2182,6 @@
       "platforms": [
         "windows",
         "mac"
-      ]
-    },
-    "mcp.detail": {
-      "en": "AI apps on this computer, such as Claude Code, can list, search and read your saved calls through Delia's MCP server.",
-      "ru": "ИИ-приложения на этом компьютере, например Claude Code, смогут через MCP-сервер Delia видеть список ваших звонков, искать в них и читать их.",
-      "es": "Las aplicaciones de IA de esta computadora, como Claude Code, pueden ver la lista de tus llamadas guardadas, buscar en ellas y leerlas a través del servidor MCP de Delia.",
-      "platforms": [
-        "windows"
       ]
     },
     "mcp.provider": {

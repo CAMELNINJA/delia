@@ -3,7 +3,7 @@ import DeliaNotes
 import DeliaStore
 import SwiftUI
 
-/// Home, Meetings (calendar R16) and Notes (setup R13), the user's collections (collections R5), then Settings at the bottom, which opens the Settings
+/// Home, Meetings (calendar R16) and Notes (setup R13), the user's collections (collections R5), then Connect AI assistants and Settings at the bottom, which open the Settings
 /// window: Setup and Settings are not pages (setup R23). A note shows under Notes. While notes are transcribed, a line above
 /// Settings names the one transcribed now (note R24), and once a newer Delia is downloaded, Restart to update shows there
 /// (updates R4). The search field at the top lists, while it has the cursor and holds a
@@ -58,6 +58,10 @@ struct Sidebar: View {
                 Divider()
                 ActivityLine(library: library, transcription: transcription)
                 if let updates { SidebarUpdate(updates: updates) }
+                Button { ui.openAiAppsSettings(openSettings) } label: { Label(S.mcpOpenAssistants(), systemImage: "link") }
+                    .buttonStyle(.borderless).padding(.horizontal, 18).padding(.top, 12)
+                    .accessibilityIdentifier("assistant-entry-sidebar")
+                    .help(S.mcpAssistantsIntro())
                 Button { openSettings() } label: { Label(S.pageSettings(), systemImage: "gearshape") }
                     .buttonStyle(.borderless).padding(.horizontal, 18).padding(.vertical, 12)
             }

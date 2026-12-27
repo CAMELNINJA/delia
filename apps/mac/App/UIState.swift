@@ -61,6 +61,12 @@ import SwiftUI
     /// Search R3: the sidebar's field while the window shows it, and ⌘K asked for its cursor before it was there (shortcuts R7).
     @ObservationIgnored weak var sidebarField: NSSearchField?
     @ObservationIgnored var sidebarSearchAsked = false
+    /// One-shot request to reveal the existing AI apps settings section, without changing access.
+    var aiAppsSettingsRequested = false
+    func openAiAppsSettings(_ open: OpenSettingsAction) {
+        aiAppsSettingsRequested = true
+        open()
+    }
     /// Search R3: the words Ask about this takes to Home's Ask, until its field takes them.
     var askFill: String?
     /// What VoiceOver hears without moving, as an answer comes or Up and Down reach an option (search R3); the UI tests hold it.

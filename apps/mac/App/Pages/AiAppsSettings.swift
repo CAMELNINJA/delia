@@ -7,11 +7,18 @@
 import SwiftUI
 
 struct AiAppsSection: View {
+    static let id = "ai-apps"
     let apps: AiApps
     /// Where the switch's save runs, so Quit waits for it; Connect, Choose… and Copy save theirs there too.
     let work: SettingsWork
     var body: some View {
         Section(S.mcpHeading()) {
+            Text(S.mcpAssistantsIntro()).fixedSize(horizontal: false, vertical: true)
+            Text(S.mcpSeparateSummaryEngine()).fixedSize(horizontal: false, vertical: true)
+            Text(apps.on ? S.mcpAccessOn() : S.mcpAccessOff())
+                .font(.callout).fontWeight(.medium)
+            Text(S.mcpReadOnlyScope()).fixedSize(horizontal: false, vertical: true)
+            Text(S.mcpRevokeDetail()).fixedSize(horizontal: false, vertical: true)
             // Saved before it is taken; while settings take no change, it shows what the helper reads and is disabled.
             Explained(S.mcpDetailMac()) {
                 Toggle(S.mcpSwitch(), isOn: Binding(get: { apps.on }, set: { on in work.run { await apps.setSwitch(on) } }))
@@ -19,6 +26,9 @@ struct AiAppsSection: View {
             }
             if apps.notSaved { Text(S.mcpNotSaved()).fixedSize(horizontal: false, vertical: true) }
             Text(S.mcpProvider()).fixedSize(horizontal: false, vertical: true)
+            if !apps.on && !apps.mustMove {
+                Text(S.mcpSetupEnablesAccess()).fixedSize(horizontal: false, vertical: true)
+            }
             if apps.mustMove {
                 Text(S.mcpMoveFirst()).fixedSize(horizontal: false, vertical: true)
                 Button(S.mcpShowInFinder()) { apps.revealApp() }

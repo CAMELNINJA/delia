@@ -23,6 +23,7 @@
   import Home from "./pages/Home.svelte";
   import Meetings from "./pages/Meetings.svelte";
   import Notes, { askNewNote, notesListAlone, showNotesList } from "./pages/Notes.svelte";
+  import Assistants from "./pages/Assistants.svelte";
   import Settings from "./pages/Settings.svelte";
   import Setup from "./pages/Setup.svelte";
   import SidebarSearch from "./components/SidebarSearch.svelte";
@@ -38,14 +39,16 @@
     home: S.pageHome,
     meetings: S.pageMeetings,
     notes: S.pageNotes,
+    assistants: S.mcpOpenAssistants,
     settings: S.pageSettings,
     setup: S.pageSetup,
   };
-  // Each page's glyph in Segoe Fluent Icons: Home, Calendar, QuickNote, Setting and CheckList.
+  // Each page's glyph in Segoe Fluent Icons: Home, Calendar, QuickNote, Link, Setting and CheckList.
   const ICON: Record<Page, string> = {
     home: "\uE80F",
     meetings: "\uE787",
     notes: "\uE70B",
+    assistants: "\uE71B",
     settings: "\uE713",
     setup: "\uE9D5",
   };
@@ -491,6 +494,8 @@
       {onAction}
       onSelect={selectNote}
     />
+  {:else if page === "assistants"}
+    <Assistants />
   {:else if page === "settings"}
     <Settings {steps} {micDenied} {onAction} />
   {:else}
@@ -528,6 +533,12 @@
     padding: 0 12px 0 16px;
     border-radius: var(--radius-control);
     text-decoration: none;
+  }
+  nav a[data-page="assistants"] {
+    overflow-wrap: anywhere;
+  }
+  nav a[data-page="assistants"] .icon {
+    flex: 0 0 16px;
   }
   nav a:hover {
     background: var(--fill-subtle-hover);
