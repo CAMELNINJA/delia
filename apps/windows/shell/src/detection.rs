@@ -122,8 +122,16 @@ static EPISODE: Mutex<(u64, bool)> = Mutex::new((0, false));
 /// Calendar R2: runner `generation`'s read of the listed apps holding the microphone, and recording R45: whether an
 /// episode is `open`, kept only while it is the running one, so a runner turned off or started again never overwrites
 /// a newer runner's read.
-fn publish(generation: u64, apps: &[&str], open: bool, episodes: Vec<(String, u64)>) {
+fn publish(
+    generation: u64,
+    apps: &[&str],
+    open: bool,
+    episodes: Vec<(String, u64)>,
+    change: AdmissionChange,
+) {
     if let Some(_fence) = current(generation) {
+        // Publish the new winner in the very same fence as its observed episode.
+        AUTOMATIC_ADMISSION.lock().unwrap().apply(change);
         *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
         *EPISODES.lock().unwrap() = (generation, episodes);
         *EPISODE.lock().unwrap() = (generation, open);
@@ -229,8 +237,15 @@ enum Wake {
     Sessions,
     /// Setup readiness changed; the next step reads current sessions, never an old pending offer.
     SetupChanged,
-    /// The recorder started, paused, resumed or stopped, or `recordMeetings` changed.
+    /// `recordMeetings` changed.
     Changed,
+    /// A recording took or changed the slot; an outstanding automatic offer must not be replayed.
+    RecorderChanged,
+    /// An automatic worker did not admit this exact offer. Only temporary refusals may retry.
+    AdmissionRefused {
+        offer: AutomaticOffer,
+        temporary: bool,
+    },
     /// R2, R5: the recorder reported while an episode waits for the computer's sound to be quiet.
     Quiet,
     /// R5: the recording of this note belongs to this app.
@@ -256,6 +271,12 @@ static RUNNER: Mutex<Option<Sender<Wake>>> = Mutex::new(None);
 /// The runner of now: each start and each stop takes the next number, so what an older runner decided is not done
 /// (R6).
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+// Turning automatic recording off cancels even an older worker which sees it on again later.
+static AUTOMATIC_CONSENT: AtomicU64 = AtomicU64::new(0);
+// A manual start/stop (even if it ends before a runner step) invalidates an old queued offer.
+static RECORDER_REVISION: AtomicU64 = AtomicU64::new(0);
+// Read or written only while holding EFFECTS. An older worker cannot consume a newer offer.
+static AUTOMATIC_ADMISSION: Mutex<AdmissionSlot> = Mutex::new(AdmissionSlot(None));
 
 /// Held by each effect of a runner, a prompt, a start or a stop, from its check of the generation until it is done,
 /// and by turning detection or `recordMeetings` off: the off waits for an effect past its check, and an effect after
@@ -388,6 +409,10 @@ pub(crate) fn follow(app: &AppHandle) {
     let mut runner = RUNNER.lock().unwrap();
     match (on, runner.is_some()) {
         (true, false) => {
+            AUTOMATIC_ADMISSION
+                .lock()
+                .unwrap()
+                .apply(AdmissionChange::Clear);
             let (sender, receiver) = channel();
             let handle = app.clone();
             let waker = sender.clone();
@@ -406,6 +431,10 @@ pub(crate) fn follow(app: &AppHandle) {
             }
         }
         (false, true) => {
+            AUTOMATIC_ADMISSION
+                .lock()
+                .unwrap()
+                .apply(AdmissionChange::Clear);
             GENERATION.fetch_add(1, Ordering::SeqCst);
             if let Some(sender) = runner.take() {
                 let _ = sender.send(Wake::Quit);
@@ -424,9 +453,12 @@ pub(crate) fn recorder(status: &RecorderStatus) {
     let mut recording = RECORDING.lock().unwrap();
     let changed = (&recording.recording, recording.paused) != (&status.recording, status.paused);
     *recording = status.clone();
+    if changed {
+        RECORDER_REVISION.fetch_add(1, Ordering::SeqCst);
+    }
     drop(recording);
     if changed {
-        wake(Wake::Changed);
+        wake(Wake::RecorderChanged);
     } else if WAITING.load(Ordering::Relaxed) {
         wake(Wake::Quiet);
     }
@@ -445,44 +477,188 @@ pub(crate) fn record_prompted(app: &AppHandle, meeting: String) {
 }
 
 /// R4: the automatic start of runner `generation`, off the main thread.
-fn record_automatically(app: &AppHandle, meeting: String, generation: u64, episode: u64) {
+fn record_automatically(app: &AppHandle, offer: AutomaticOffer) {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        record(&handle, &meeting, generation, Some(episode))
+        record(&handle, &offer.meeting, offer.generation, Some(&offer))
     });
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AutomaticOffer {
+    meeting: String,
+    generation: u64,
+    episode: u64,
+    consent: u64,
+    recorder_revision: u64,
+}
+
+enum AdmissionChange {
+    Keep,
+    Clear,
+    Replace(AutomaticOffer),
+}
+
+struct AdmissionSlot(Option<AutomaticOffer>);
+
+impl AdmissionSlot {
+    fn apply(&mut self, change: AdmissionChange) {
+        match change {
+            AdmissionChange::Keep => {}
+            AdmissionChange::Clear => self.0 = None,
+            AdmissionChange::Replace(offer) => self.0 = Some(offer),
+        }
+    }
+
+    fn permits(&self, offer: &AutomaticOffer) -> bool {
+        self.0.as_ref() == Some(offer)
+    }
+
+    fn consume(&mut self, offer: &AutomaticOffer) -> bool {
+        self.0.take_if(|current| *current == *offer).is_some()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Admission {
+    Start,
+    Temporary,
+    Cancel,
+}
+
+fn admission(
+    offer: &AutomaticOffer,
+    fresh: Option<&[String]>,
+    ready: bool,
+    same: bool,
+    authorized: bool,
+    slot_free: bool,
+) -> Admission {
+    if !authorized || !slot_free || fresh.is_some_and(|apps| !apps.contains(&offer.meeting)) {
+        Admission::Cancel
+    } else if !ready || fresh.is_none() || !same {
+        // The runner alone can distinguish an incomplete published observation from a new episode.
+        // It will only retry the exact still-held episode after a complete native read.
+        Admission::Temporary
+    } else {
+        Admission::Start
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AdmissionSnapshot {
+    generation: u64,
+    consent: u64,
+    recorder_revision: u64,
+    automatic: bool,
+    slot_free: bool,
+    complete: bool,
+    episode: Option<u64>,
+}
+
+/// One worker or one deferred retry of the original automatic offer, never a new prompt.
+/// After its first refusal there is one timed wake; subsequent refusals wait for a real change.
+struct PendingAutomatic {
+    offer: AutomaticOffer,
+    retried: bool,
+    waiting: bool,
+    deadline: Option<u64>,
+    changed: bool,
+}
+
+impl PendingAutomatic {
+    fn new(offer: AutomaticOffer) -> Self {
+        Self {
+            offer,
+            retried: false,
+            waiting: false,
+            deadline: None,
+            changed: false,
+        }
+    }
+
+    fn still_current(&self, current: AdmissionSnapshot) -> bool {
+        self.offer.generation == current.generation
+            && self.offer.consent == current.consent
+            && self.offer.recorder_revision == current.recorder_revision
+            && current.automatic
+            && current.slot_free
+            && (!current.complete || current.episode == Some(self.offer.episode))
+    }
+
+    fn refused(&mut self, now: u64, delay: u64) {
+        self.waiting = true;
+        self.deadline = (!self.retried).then(|| now.saturating_add(delay));
+    }
+
+    fn changed(&mut self) {
+        self.changed = true;
+    }
+
+    fn take_due(&mut self, now: u64, allowed: bool) -> Option<AutomaticOffer> {
+        if !self.waiting || !(self.changed || self.deadline.is_some_and(|at| now >= at)) {
+            return None;
+        }
+        self.changed = false;
+        self.deadline = None;
+        if !allowed {
+            return None;
+        }
+        self.waiting = false;
+        self.retried = true;
+        Some(self.offer.clone())
+    }
 }
 
 /// R5: a recording of `meeting` in a note named after it, which then belongs to it while runner `generation` is the
 /// running one; one refused says why. An automatic start records only while its runner is the running one and
 /// `recordMeetings` is on, checked and started inside its runner's fence (R6).
-fn record(app: &AppHandle, meeting: &str, generation: u64, episode: Option<u64>) {
+fn record(app: &AppHandle, meeting: &str, generation: u64, offer: Option<&AutomaticOffer>) {
     let state = app.state::<NotesState>();
-    if episode.is_some()
-        && (!capture_ready(app)
-            || !fresh_meetings().is_some_and(|apps| apps.iter().any(|app| app == meeting)))
-    {
-        return;
-    }
-    let fence = if episode.is_some() {
-        match current(generation) {
-            Some(fence) => Some(fence),
-            None => return,
+    // The extra native read is outside the runner fence, including on a retry.
+    let fresh = offer.and_then(|_| fresh_meetings());
+    let fence = if let Some(offer) = offer {
+        let Some(fence) = current(generation) else {
+            return;
+        };
+        if !AUTOMATIC_ADMISSION.lock().unwrap().permits(offer) {
+            return; // A newer prompt/start or cancellation already won this fence.
         }
+        let authorized = {
+            let settings = state.settings.lock().unwrap();
+            settings.detect_meetings
+                && settings.record_meetings
+                && offer.consent == AUTOMATIC_CONSENT.load(Ordering::SeqCst)
+        };
+        let slot_free = {
+            let status = RECORDING.lock().unwrap();
+            status.recording.is_none()
+                && !status.saving
+                && offer.recorder_revision == RECORDER_REVISION.load(Ordering::SeqCst)
+        };
+        let result = admission(
+            offer,
+            fresh.as_deref(),
+            capture_ready(app),
+            same_episode(generation, meeting, offer.episode),
+            authorized,
+            slot_free,
+        );
+        // Terminal refusal or actual admission consumes only this ticket, never a replacement.
+        if result != Admission::Temporary && !AUTOMATIC_ADMISSION.lock().unwrap().consume(offer) {
+            return;
+        }
+        if result != Admission::Start {
+            wake(Wake::AdmissionRefused {
+                offer: offer.clone(),
+                temporary: result == Admission::Temporary,
+            });
+            return;
+        }
+        Some(fence)
     } else {
         None
     };
-    {
-        let settings = state.settings.lock().unwrap();
-        if fence.is_some() && !(settings.detect_meetings && settings.record_meetings) {
-            return;
-        }
-    }
-    // A probe may have been rerun, or the user may have changed the applicable source while the worker waited.
-    if let Some(episode) = episode
-        && (!capture_ready(app) || !same_episode(generation, meeting, episode))
-    {
-        return;
-    }
     let started = notes::record_meeting(app, meeting);
     drop(fence);
     match started {
@@ -495,7 +671,17 @@ fn record(app: &AppHandle, meeting: &str, generation: u64, episode: Option<u64>)
                 });
             }
         }
-        Err(text) => crate::error_dialog(&text),
+        Err(text) => {
+            if let Some(offer) = offer
+                && let Some(_fence) = current(generation)
+            {
+                wake(Wake::AdmissionRefused {
+                    offer: offer.clone(),
+                    temporary: false,
+                });
+            }
+            crate::error_dialog(&text);
+        }
     }
 }
 
@@ -515,11 +701,15 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     let mut processes = Vec::new();
     let (mut read, mut stale, mut whole) = (true, false, false);
     let mut offers_allowed = false;
+    let mut pending_automatic: Option<PendingAutomatic> = None;
     let mut retried_continuation: Option<String> = None;
     let mut deferred_continuation: Option<String> = None;
     let mut warned_continuation: Option<String> = None;
     loop {
-        let recording = RECORDING.lock().unwrap().clone();
+        let (recording, recorder_revision) = {
+            let status = RECORDING.lock().unwrap();
+            (status.clone(), RECORDER_REVISION.load(Ordering::SeqCst))
+        };
         let running = recording.recording.as_deref().map(|note| Running {
             note,
             paused: recording.paused,
@@ -545,12 +735,14 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             };
         }
         let now = started.elapsed().as_millis() as u64;
-        let automatic = app
-            .state::<NotesState>()
-            .settings
-            .lock()
-            .unwrap()
-            .record_meetings;
+        let (automatic, consent) = {
+            let state = app.state::<NotesState>();
+            let settings = state.settings.lock().unwrap();
+            (
+                settings.record_meetings,
+                AUTOMATIC_CONSENT.load(Ordering::SeqCst),
+            )
+        };
         let apps = holding(&rules, &processes);
         let allowed = ready && capture_ready(app) && complete_observation(whole, stale);
         if offers_allowed && !allowed {
@@ -561,6 +753,46 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
         }
         offers_allowed = allowed;
         let action = detector.step_with_offers(&rules, now, &apps, running, automatic, allowed);
+        let mut admission_change = AdmissionChange::Keep;
+        // A complete observation can disprove this episode; an incomplete read never authorizes it.
+        if pending_automatic.as_ref().is_some_and(|pending| {
+            !pending.still_current(AdmissionSnapshot {
+                generation,
+                consent,
+                recorder_revision,
+                automatic,
+                slot_free: running.is_none() && !recording.saving,
+                complete: complete_observation(whole, stale),
+                episode: detector.episode_start(&pending.offer.meeting),
+            })
+        }) {
+            pending_automatic = None;
+            admission_change = AdmissionChange::Clear;
+        }
+        // Replacing the outstanding winner is atomic with publishing the observed episodes.
+        match &action {
+            Some(Action::Prompt(_) | Action::Stop { .. }) => {
+                pending_automatic = None;
+                admission_change = AdmissionChange::Clear;
+            }
+            Some(Action::Start(meeting)) => {
+                if let Some(episode) = detector.episode_start(meeting) {
+                    let offer = AutomaticOffer {
+                        meeting: meeting.clone(),
+                        generation,
+                        episode,
+                        consent,
+                        recorder_revision,
+                    };
+                    pending_automatic = Some(PendingAutomatic::new(offer.clone()));
+                    admission_change = AdmissionChange::Replace(offer);
+                } else {
+                    pending_automatic = None;
+                    admission_change = AdmissionChange::Clear;
+                }
+            }
+            None => {}
+        }
         WAITING.store(detector.waiting_for_quiet(), Ordering::Relaxed);
         let episodes = if complete_observation(whole, stale) {
             apps.iter()
@@ -573,7 +805,13 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
         } else {
             Vec::new()
         };
-        publish(generation, &apps, detector.in_call(), episodes);
+        publish(
+            generation,
+            &apps,
+            detector.in_call(),
+            episodes,
+            admission_change,
+        );
         // Recording R45: this step may start or end a call.
         crate::call::changed(app);
         match action {
@@ -584,9 +822,9 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 };
                 crate::island::prompt(app, Some(crate::island::Offer::Meeting(meeting)));
             }
-            Some(Action::Start(meeting)) => {
-                if let Some(episode) = detector.episode_start(&meeting) {
-                    record_automatically(app, meeting, generation, episode);
+            Some(Action::Start(_)) => {
+                if let Some(pending) = &pending_automatic {
+                    record_automatically(app, pending.offer.clone());
                 }
             }
             Some(Action::Stop {
@@ -616,7 +854,13 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                     },
                 );
             }
-            None => {}
+            None => {
+                if let Some(pending) = &mut pending_automatic
+                    && let Some(offer) = pending.take_due(now, allowed && automatic)
+                {
+                    record_automatically(app, offer);
+                }
+            }
         }
         // Recording R45: also when an episode holding the microphone becomes a call.
         // R1: names of an earlier read, as Windows did not answer for their device, are read again soon.
@@ -625,6 +869,9 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             detector.next_with_offers(&rules, allowed),
             detector.call_next(&rules),
             again,
+            pending_automatic
+                .as_ref()
+                .and_then(|pending| pending.deadline),
         ]
         .into_iter()
         .flatten()
@@ -640,14 +887,45 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             read |= rereads(&wake);
             if matches!(
                 &wake,
-                Ok(Wake::Sessions | Wake::SetupChanged | Wake::Changed)
+                Ok(Wake::Sessions | Wake::SetupChanged | Wake::Changed | Wake::RecorderChanged)
             ) && let Some(note) = deferred_continuation.take()
             {
                 detector.sounding(&note);
                 read = true;
             }
             match wake {
+                Ok(Wake::AdmissionRefused { offer, temporary }) => {
+                    if let Some(pending) = &mut pending_automatic
+                        && pending.offer == offer
+                    {
+                        if temporary {
+                            pending.refused(started.elapsed().as_millis() as u64, rules.sustain_ms);
+                            read = true;
+                        } else {
+                            pending_automatic = None;
+                        }
+                    }
+                }
+                Ok(Wake::Sessions | Wake::SetupChanged) => {
+                    if let Some(pending) = &mut pending_automatic {
+                        pending.changed();
+                    }
+                }
+                Ok(Wake::RecorderChanged) => {
+                    if pending_automatic.as_ref().is_some_and(|pending| {
+                        pending.offer.recorder_revision != RECORDER_REVISION.load(Ordering::SeqCst)
+                    }) && let Some(pending) = pending_automatic.take()
+                        && let Some(_fence) = current(generation)
+                    {
+                        AUTOMATIC_ADMISSION.lock().unwrap().consume(&pending.offer);
+                    }
+                }
                 Ok(Wake::Owns { app, note }) => {
+                    if let Some(pending) = pending_automatic.take()
+                        && let Some(_fence) = current(generation)
+                    {
+                        AUTOMATIC_ADMISSION.lock().unwrap().consume(&pending.offer);
+                    }
                     retried_continuation = None;
                     deferred_continuation = None;
                     warned_continuation = None;
@@ -665,8 +943,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 }
                 Ok(Wake::Refused(note)) => detector.refused(&note),
                 Ok(Wake::Sounding(note)) => detector.sounding(&note),
-                Ok(Wake::Sessions | Wake::SetupChanged | Wake::Changed | Wake::Quiet)
-                | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Wake::Changed | Wake::Quiet) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Wake::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -708,6 +985,10 @@ fn refused(error: &windows::core::Error, generation: u64) {
 /// Runner `generation`, gone, holds no registration and no read, unless a newer one runs.
 fn forget(generation: u64) {
     if let Some(_fence) = current(generation) {
+        AUTOMATIC_ADMISSION
+            .lock()
+            .unwrap()
+            .apply(AdmissionChange::Clear);
         RUNNER.lock().unwrap_or_else(PoisonError::into_inner).take();
         HOLDING
             .lock()
@@ -935,7 +1216,17 @@ pub fn record_meetings_set(state: tauri::State<NotesState>, on: bool) -> Result<
     }
     save(&state, |settings| settings.record_meetings = on)?;
     // An automatic start past its check finishes first; the next one reads the switch.
-    drop(EFFECTS.lock().unwrap());
+    {
+        let _fence = EFFECTS.lock().unwrap();
+        let mut admission = AUTOMATIC_ADMISSION.lock().unwrap();
+        if admission
+            .0
+            .as_ref()
+            .is_some_and(|offer| offer.consent != AUTOMATIC_CONSENT.load(Ordering::SeqCst))
+        {
+            admission.apply(AdmissionChange::Clear);
+        }
+    }
     wake(Wake::Changed);
     Ok(())
 }
@@ -948,6 +1239,9 @@ fn save(
     let mut changed = settings.clone();
     edit(&mut changed);
     save_settings(&state.data_dir, &changed).map_err(|e| s::settings_error_save(&e.to_string()))?;
+    if settings.record_meetings && !changed.record_meetings {
+        AUTOMATIC_CONSENT.fetch_add(1, Ordering::SeqCst);
+    }
     *settings = changed;
     Ok(())
 }
@@ -994,8 +1288,8 @@ mod tests {
         std::io::ErrorKind::PermissionDenied.into()
     }
     use super::{
-        GENERATION, HOLDING, RUNNER, Wake, call, config, current, holding, in_call, on_clock,
-        prompt_ms, publish, refused, rereads, rules, whole, window_titles,
+        AdmissionChange, GENERATION, HOLDING, RUNNER, Wake, call, config, current, holding,
+        in_call, on_clock, prompt_ms, publish, refused, rereads, rules, whole, window_titles,
     };
     use delia_core::clock::Instant;
     use std::sync::atomic::Ordering;
@@ -1052,13 +1346,13 @@ mod tests {
         );
         assert!(current(newer).is_some());
         // Calendar R2: the first runner's late read leaves the newer runner's snapshot of the microphone's apps.
-        publish(newer, &["Zoom"], true, vec![]);
-        publish(first, &["Teams"], false, vec![]);
+        publish(newer, &["Zoom"], true, vec![], AdmissionChange::Keep);
+        publish(first, &["Teams"], false, vec![], AdmissionChange::Keep);
         assert_eq!(*HOLDING.lock().unwrap(), (newer, vec!["Zoom".to_string()]));
         // Recording R45: the running runner's open episode is a call, also while its app let go for a moment; once
         // detection is off or started again, it is none.
         assert!(in_call());
-        publish(newer, &[], true, vec![]);
+        publish(newer, &[], true, vec![], AdmissionChange::Keep);
         assert!(in_call(), "an episode within its grace");
         GENERATION.fetch_add(1, Ordering::SeqCst);
         assert!(!in_call());
@@ -1297,5 +1591,238 @@ mod continuation_gate_tests {
             continuation_retry(true, true),
             ContinuationRetry::Defer { notify: false }
         );
+    }
+}
+
+#[cfg(test)]
+mod automatic_retry_tests {
+    use super::*;
+
+    fn offer() -> AutomaticOffer {
+        AutomaticOffer {
+            meeting: "Zoom".into(),
+            generation: 1,
+            episode: 10,
+            consent: 2,
+            recorder_revision: 3,
+        }
+    }
+
+    fn snapshot() -> AdmissionSnapshot {
+        AdmissionSnapshot {
+            generation: 1,
+            consent: 2,
+            recorder_revision: 3,
+            automatic: true,
+            slot_free: true,
+            complete: true,
+            episode: Some(10),
+        }
+    }
+
+    // spec: detection R4 R5 R6 R7
+    #[test]
+    fn temporary_readiness_and_incomplete_reads_get_one_delayed_retry_then_a_change() {
+        let offer = offer();
+        let fresh = vec![offer.meeting.clone()];
+        assert_eq!(
+            admission(&offer, Some(&fresh), false, true, true, true),
+            Admission::Temporary
+        );
+        assert_eq!(
+            admission(&offer, None, true, true, true, true),
+            Admission::Temporary
+        );
+        assert_eq!(
+            admission(&offer, Some(&fresh), true, false, true, true),
+            Admission::Temporary
+        );
+        assert_eq!(
+            admission(&offer, Some(&fresh), true, true, true, true),
+            Admission::Start
+        );
+
+        let mut pending = PendingAutomatic::new(offer.clone());
+        assert_eq!(
+            pending.take_due(10, true),
+            None,
+            "initial worker owns this attempt"
+        );
+        pending.refused(10, 5);
+        assert_eq!(pending.deadline, Some(15));
+        assert_eq!(pending.take_due(14, true), None);
+        assert_eq!(
+            pending.take_due(15, false),
+            None,
+            "still not ready; no work"
+        );
+        assert_eq!(pending.deadline, None, "no busy loop");
+        assert_eq!(pending.take_due(1000, true), None, "needs a real change");
+        pending.changed();
+        assert_eq!(pending.take_due(1001, true), Some(offer.clone()));
+        assert_eq!(pending.take_due(1001, true), None, "one in-flight attempt");
+        pending.refused(1001, 5);
+        assert_eq!(pending.deadline, None, "no second timed retry");
+        assert_eq!(pending.take_due(2000, true), None);
+        pending.changed();
+        assert_eq!(pending.take_due(2001, true), Some(offer));
+        assert_eq!(pending.take_due(2002, true), None);
+    }
+
+    // spec: detection R4 R5 R6
+    #[test]
+    fn a_pending_attempt_cannot_survive_opt_out_a_new_runner_or_manual_slot_changes() {
+        let offer = offer();
+        let fresh = vec![offer.meeting.clone()];
+        assert_eq!(
+            admission(&offer, Some(&fresh), false, true, false, true),
+            Admission::Cancel
+        );
+        assert_eq!(
+            admission(&offer, None, true, true, true, false),
+            Admission::Cancel
+        );
+        assert_eq!(
+            admission(&offer, Some(&[]), false, true, true, true),
+            Admission::Cancel
+        );
+        assert_eq!(
+            admission(&offer, Some(&["Teams".into()]), true, true, true, true),
+            Admission::Cancel
+        );
+        let pending = PendingAutomatic::new(offer);
+        assert!(pending.still_current(snapshot()));
+        for current in [
+            AdmissionSnapshot {
+                generation: 2,
+                ..snapshot()
+            },
+            AdmissionSnapshot {
+                consent: 3,
+                ..snapshot()
+            },
+            AdmissionSnapshot {
+                automatic: false,
+                ..snapshot()
+            },
+            AdmissionSnapshot {
+                recorder_revision: 4,
+                ..snapshot()
+            },
+            AdmissionSnapshot {
+                slot_free: false,
+                ..snapshot()
+            },
+            AdmissionSnapshot {
+                episode: None,
+                ..snapshot()
+            },
+            AdmissionSnapshot {
+                episode: Some(11),
+                ..snapshot()
+            },
+        ] {
+            assert!(!pending.still_current(current));
+        }
+        assert!(
+            pending.still_current(AdmissionSnapshot {
+                complete: false,
+                episode: None,
+                ..snapshot()
+            }),
+            "incomplete observation is unknown, not proof of the same episode"
+        );
+    }
+
+    // spec: detection R2 R3 R4 R7
+    #[test]
+    fn only_the_original_sustained_episode_is_retried_without_a_duplicate_offer() {
+        let rules = rules_for(false);
+        let mut detector = Detector::default();
+        let now = 10;
+        let due = now + rules.sustain_ms;
+        assert_eq!(detector.step(&rules, now, &["Zoom"], None, true), None);
+        assert_eq!(
+            detector.step(&rules, due, &["Zoom"], None, true),
+            Some(Action::Start("Zoom".into()))
+        );
+        let mut pending = PendingAutomatic::new(offer());
+        pending.refused(due, rules.sustain_ms);
+        // A readiness or read failure didn't erase the offered flag or create another prompt.
+        assert_eq!(
+            detector.step_with_offers(&rules, due + 1, &["Zoom"], None, true, false),
+            None
+        );
+        assert_eq!(detector.step(&rules, due + 2, &["Zoom"], None, true), None);
+        assert!(pending.still_current(AdmissionSnapshot {
+            episode: detector.episode_start("Zoom"),
+            ..snapshot()
+        }));
+        pending.changed();
+        assert_eq!(pending.take_due(due + 2, true), Some(offer()));
+        assert_eq!(pending.take_due(due + 2, true), None);
+        // A complete observation of the app gone disallows even a transient retry.
+        let left = due + 3;
+        assert_eq!(detector.step(&rules, left, &[], None, true), None);
+        assert!(!pending.still_current(AdmissionSnapshot {
+            episode: detector.episode_start("Zoom"),
+            ..snapshot()
+        }));
+        let next = left + rules.grace_ms;
+        assert_eq!(detector.step(&rules, next, &["Zoom"], None, true), None);
+        assert_eq!(
+            detector.step(&rules, next + rules.sustain_ms, &["Zoom"], None, true),
+            Some(Action::Start("Zoom".into()))
+        );
+        assert_ne!(detector.episode_start("Zoom"), Some(pending.offer.episode));
+        assert!(!pending.still_current(AdmissionSnapshot {
+            episode: detector.episode_start("Zoom"),
+            ..snapshot()
+        }));
+    }
+
+    // spec: detection R3 R4 R5 R6
+    #[test]
+    fn a_newer_offer_invalidates_the_old_dispatched_retry_even_while_both_apps_hold() {
+        let old = offer();
+        let fresh = vec!["Zoom".into(), "Teams".into()];
+        let mut pending = PendingAutomatic::new(old.clone());
+        pending.refused(10, 5);
+        let queued = pending.take_due(15, true).unwrap();
+        let mut slot = AdmissionSlot(Some(old.clone()));
+        assert!(slot.permits(&queued));
+        // A later browser prompt atomically publishes a clear; the old worker still sees Zoom.
+        slot.apply(AdmissionChange::Clear);
+        assert_eq!(
+            admission(&queued, Some(&fresh), true, true, true, true),
+            Admission::Start
+        );
+        assert!(
+            !slot.permits(&queued),
+            "the additional fence forbids the old start"
+        );
+        assert!(!slot.consume(&queued));
+        // Or a new native automatic offer wins; the old refusal cannot consume it.
+        let newer = AutomaticOffer {
+            meeting: "Teams".into(),
+            episode: 20,
+            ..old
+        };
+        slot.apply(AdmissionChange::Replace(newer.clone()));
+        assert!(!slot.permits(&queued));
+        assert!(!slot.consume(&queued));
+        slot.apply(AdmissionChange::Keep);
+        assert!(slot.permits(&newer));
+        assert_eq!(
+            admission(&newer, Some(&fresh), true, true, false, true),
+            Admission::Cancel
+        );
+        assert_eq!(
+            admission(&newer, Some(&fresh), true, true, true, true),
+            Admission::Start
+        );
+        assert!(slot.consume(&newer));
+        assert!(!slot.permits(&newer));
+        assert!(!slot.consume(&newer), "no second admission");
     }
 }
