@@ -2384,7 +2384,7 @@ const READY: usize = 5;
 fn next_prompt_token() -> Option<usize> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(100);
-    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
         value
             .checked_add(1)
             .filter(|next| *next <= isize::MAX as usize)
@@ -2748,7 +2748,7 @@ impl Window {
         if let Some(offer) = offer {
             // SAFETY: a timer of this live window, on its owning thread.
             if unsafe { SetTimer(Some(hwnd), token, offer.shown_ms(), None) } == 0 {
-                return Err(windows::core::Error::from_win32());
+                return Err(windows::core::Error::from_thread());
             }
         }
         redraw(hwnd);
@@ -3300,6 +3300,7 @@ fn draw_now(hwnd: HWND, cell: &RefCell<State>) {
                 let element: IRawElementProviderSimple = Button {
                     hwnd: hwnd.0 as isize,
                     command,
+                    token,
                 }
                 .into();
                 let _ = UiaRaiseAutomationPropertyChangedEvent(
