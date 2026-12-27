@@ -93,6 +93,28 @@ class NoteHandoff(unittest.TestCase):
             (json.dumps(result["payload"], ensure_ascii=True, indent=2) + "\n").encode("ascii")
         ).hexdigest())
 
+    def test_independent_local_projections_do_not_inherit_selection(self):
+        source = json.loads(self.windows)
+        first, second = source["lines"][:2]
+        withheld = "WITHHELD synthetic family material"
+        second["text"] = withheld
+        source["myNotes"] = withheld
+        raw = json.dumps(source).encode()
+        first_bundle = json.loads(handoff.prepare(
+            raw, selected_ids=[first["id"]], origin_identity=True))
+        second_bundle = json.loads(handoff.prepare(
+            raw, selected_ids=[second["id"]]))
+        self.assertNotEqual(first_bundle["artifactId"], second_bundle["artifactId"])
+        self.assertEqual(first_bundle["payload"]["transcript"]["lines"], [first])
+        self.assertEqual(second_bundle["payload"]["transcript"]["lines"], [second])
+        self.assertNotIn(withheld, json.dumps(first_bundle, ensure_ascii=False))
+        self.assertNotIn("nativeNoteId", second_bundle["origin"])
+        self.assertNotIn("snapshotDigest", second_bundle["origin"])
+        self.assertIsNone(first_bundle["origin"]["scopeNamespace"])
+        self.assertIsNone(second_bundle["origin"]["scopeNamespace"])
+        self.assertNotIn("myNotes", second_bundle["payload"])
+        self.assertEqual(json.loads(raw), source)
+
     def test_missing_duplicate_and_unsupported_requests_refused(self):
         for selection in ({}, {"selected_ids": ["missing"]}, {"selected_ids": ["l1", "l1"]},
                           {"speaker_names": True, "notes": True}, {"notes": "true"}):
