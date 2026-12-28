@@ -93,6 +93,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             setup::setup_view,
+            setup::setup_capture,
             setup::setup_retry,
             setup::setup_skip,
             setup::setup_rerun,

@@ -114,6 +114,20 @@ impl Answered {
             now.saturating_duration_since(*failing.get_or_insert(now)) >= keep
         })
     }
+
+    /// The same for a device that did not even tell its id, beside the devices `read`: it holds back offers only as
+    /// one that answered before and is not among them, which it may be.
+    fn settles_unnamed(&mut self, read: &[DeviceRead], now: Instant, keep: Duration) -> bool {
+        let missing: Vec<String> = self
+            .0
+            .keys()
+            .filter(|&id| !id.is_empty() && read.iter().all(|read| read.id != *id))
+            .cloned()
+            .collect();
+        missing
+            .iter()
+            .fold(true, |all, id| self.settles(id, false, now, keep) && all)
+    }
 }
 
 /// Registered for the capture devices' and sessions' notifications from `start` until it drops.
@@ -175,6 +189,7 @@ impl SessionWatch {
         // Each active device: its endpoint id, the names read and whether every question about it was answered.
         let mut reads: Vec<DeviceRead> = Vec::new();
         let mut complete = true;
+        let mut unnamed = false;
         // Each session found, with its device's place in `reads`; none for one reported made.
         let mut found: Vec<(IAudioSessionControl, Option<usize>)> = Vec::new();
         // SAFETY: COM calls on objects of this apartment; each client registered is kept until it is unregistered.
@@ -190,7 +205,7 @@ impl SessionWatch {
                     CoTaskMemFree(Some(id.0 as *const _));
                     Ok((device, text))
                 }) else {
-                    complete = false;
+                    unnamed = true;
                     continue;
                 };
                 let at = reads.len();
@@ -312,8 +327,9 @@ impl SessionWatch {
         let now = Instant::now();
         {
             let mut answered = ANSWERED.lock().unwrap();
-            // Every device's read is noted. The empty id is what was asked of no known device.
+            // Every device's read is noted. The empty id is the sessions only reported made, of no known device.
             self.settled = answered.settles("", complete, now, keep);
+            self.settled &= !unnamed || answered.settles_unnamed(&reads, now, keep);
             for read in &reads {
                 self.settled &= answered.settles(&read.id, read.whole, now, keep);
             }
@@ -322,7 +338,7 @@ impl SessionWatch {
         self.settled &= !self.last.keeps(now, keep);
         holding.names.extend(made_names);
         holding.stale |= made_untold;
-        holding.whole &= complete && !made_untold;
+        holding.whole &= complete && !unnamed && !made_untold;
         let mut seen = HashSet::new();
         holding.names.retain(|name| seen.insert(name.clone()));
         Ok(holding)
@@ -720,6 +736,23 @@ mod tests {
         assert!(answered.settles("usb", false, at(9_300), keep));
         assert!(answered.settles("usb", true, at(9_301), keep));
         assert!(!answered.settles("usb", false, at(9_302), keep));
+
+        // One without an id may be a device that answered before, but none that answers beside it.
+        let known = |ids: &[&str]| -> Vec<DeviceRead> {
+            let read = |id: &&str| DeviceRead {
+                id: id.to_string(),
+                names: Vec::new(),
+                whole: true,
+            };
+            ids.iter().map(read).collect()
+        };
+        let mut answered = Answered(BTreeMap::new());
+        for id in ["", "usb", "built-in"] {
+            assert!(answered.settles(id, true, at(0), keep));
+        }
+        assert!(answered.settles_unnamed(&known(&["usb", "built-in"]), at(1), keep));
+        assert!(!answered.settles_unnamed(&known(&["built-in"]), at(2), keep));
+        assert!(answered.settles_unnamed(&known(&["built-in"]), at(302), keep));
 
         // Nor do names of an earlier read bring one.
         let read = |names: &[&str], whole| DeviceRead {

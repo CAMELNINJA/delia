@@ -5,7 +5,8 @@ use crate::strings::s;
 use delia_audio::{OpenError, Probe, Source, probe};
 use delia_core::log::log;
 use delia_core::setup::{
-    SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, capture_checks_ready, enough_disk,
+    CaptureChecks, SetupEffect, SetupEvent, SetupRunner, StepDef, StepState, capture_checks,
+    enough_disk,
 };
 #[cfg(any(windows, test))]
 use delia_core::version::version_at_least;
@@ -205,6 +206,8 @@ struct SetupChanged<'a> {
 pub struct Setup {
     runner: Mutex<SetupRunner>,
     mic_recheck: AtomicBool,
+    /// Recording R36: that new probe waits, as the recording is paused and opens no device until Resume.
+    mic_held: AtomicBool,
     /// The number of the last `setup-changed` event. It only grows while `runner` is locked, so the numbers
     /// follow the order of the changes.
     sent: AtomicU64,
@@ -244,6 +247,7 @@ impl Setup {
         Ok(Setup {
             runner: Mutex::new(runner),
             mic_recheck: AtomicBool::new(false),
+            mic_held: AtomicBool::new(false),
             sent: AtomicU64::new(0),
             progress: Mutex::new(BTreeMap::new()),
             update: Mutex::new(None),
@@ -266,9 +270,26 @@ impl Setup {
 
     /// Setup readiness for unattended capture is independent of model/assistant readiness.
     pub(crate) fn capture_ready(&self, call_sound: bool) -> bool {
+        self.capture_checks(call_sound) == CaptureChecks::Ready
+    }
+
+    fn capture_checks(&self, call_sound: bool) -> CaptureChecks {
         let runner = self.lock();
-        !self.mic_recheck.load(Ordering::SeqCst)
-            && capture_checks_ready(&runner.states(), call_sound)
+        if self.mic_recheck.load(Ordering::SeqCst) {
+            CaptureChecks::Waiting
+        } else {
+            capture_checks(&runner.states(), call_sound)
+        }
+    }
+
+    /// Recording R36: no device opens while the recording is paused, so a new probe is held until Resume or its end.
+    fn held(&self) -> bool {
+        if !self.mic_recheck.load(Ordering::SeqCst) || !crate::detection::recording_paused() {
+            return false;
+        }
+        self.mic_held.store(true, Ordering::SeqCst);
+        // A Resume just now may have looked before the line above.
+        crate::detection::recording_paused()
     }
 
     /// A changed selected source or restored permission requires a fresh probe, not the previous source's result.
@@ -358,7 +379,9 @@ impl Setup {
     fn apply_locked(&self, app: &AppHandle, event: SetupEvent) -> (Vec<StepView>, Vec<SetupEvent>) {
         let mut runner = self.lock();
         let mut effects = runner.handle(event);
-        effects.extend(recheck_microphone_step(&mut runner, &self.mic_recheck));
+        if !self.held() {
+            effects.extend(recheck_microphone_step(&mut runner, &self.mic_recheck));
+        }
         let states = runner.states();
         let mut persisted = states.clone();
         persisted.push((ASSISTANTS_INTRODUCED.to_string(), StepState::Done));
@@ -584,6 +607,22 @@ fn wanted_set(
         && !call
         && metered() == Some(false))
     .then_some(set)
+}
+
+/// A recorder report: a new microphone probe held during a pause runs once the recording goes on or ended.
+pub(crate) fn recorder(app: &AppHandle) {
+    let Some(setup) = app.try_state::<Setup>() else {
+        return;
+    };
+    if setup.mic_held.load(Ordering::SeqCst)
+        && !crate::detection::recording_paused()
+        && setup.mic_held.swap(false, Ordering::SeqCst)
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            app.state::<Setup>().apply(&app, SetupEvent::Start);
+        });
+    }
 }
 
 fn recheck_microphone_step(runner: &mut SetupRunner, pending: &AtomicBool) -> Vec<SetupEffect> {
@@ -898,6 +937,16 @@ pub(crate) fn gb(bytes: u64) -> String {
 #[tauri::command(async)]
 pub fn setup_view(app: AppHandle) -> Vec<StepView> {
     app.state::<Setup>().view()
+}
+
+/// R13: whether calls may be offered and recorded automatically now, for the page's line about it.
+#[tauri::command(async)]
+pub fn setup_capture(app: AppHandle) -> CaptureChecks {
+    let call_sound = {
+        let notes = app.state::<crate::notes::NotesState>();
+        notes.settings.lock().unwrap().record_call_sound
+    };
+    app.state::<Setup>().capture_checks(call_sound)
 }
 
 #[tauri::command(async)]

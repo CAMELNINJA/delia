@@ -43,6 +43,30 @@ pub fn capture_checks_ready(states: &[(String, StepState)], call_sound: bool) ->
         && (done("mic-test") || (call_sound && done("system-audio-test")))
 }
 
+/// What the checks of `capture_checks_ready` say: passed, one that can still pass to come, or none left to wait for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CaptureChecks {
+    Ready,
+    Waiting,
+    Blocked,
+}
+
+pub fn capture_checks(states: &[(String, StepState)], call_sound: bool) -> CaptureChecks {
+    let waits = states.iter().any(|(id, state)| {
+        (matches!(id.as_str(), "os-version" | "disk-space" | "mic-test")
+            || (call_sound && id == "system-audio-test"))
+            && matches!(state, StepState::Pending | StepState::Running)
+    });
+    if capture_checks_ready(states, call_sound) {
+        CaptureChecks::Ready
+    } else if waits {
+        CaptureChecks::Waiting
+    } else {
+        CaptureChecks::Blocked
+    }
+}
+
 pub enum SetupEvent {
     Start,
     Finished(String),
@@ -329,7 +353,29 @@ mod tests {
 
 #[cfg(test)]
 mod capture_readiness_tests {
-    use super::{StepState, capture_checks_ready};
+    use super::{CaptureChecks, StepState, capture_checks, capture_checks_ready};
+
+    // spec: setup R13
+    #[test]
+    fn a_check_that_failed_or_was_skipped_is_not_waited_for() {
+        use StepState::*;
+        let states = |mic, system, disk| {
+            [
+                ("os-version".into(), Done),
+                ("disk-space".into(), disk),
+                ("mic-test".into(), mic),
+                ("system-audio-test".into(), system),
+                ("model-parakeet".into(), Running),
+            ]
+        };
+        let said = |mic, system, disk, sound| capture_checks(&states(mic, system, disk), sound);
+        assert_eq!(said(Done, Done, Skipped, true), CaptureChecks::Blocked);
+        assert_eq!(said(Skipped, Skipped, Done, true), CaptureChecks::Blocked);
+        assert_eq!(said(Done, Running, Done, true), CaptureChecks::Waiting);
+        assert_eq!(said(Done, Running, Done, false), CaptureChecks::Ready);
+        assert_eq!(said(Skipped, Running, Done, false), CaptureChecks::Blocked);
+        assert_eq!(said(Done, Done, Done, true), CaptureChecks::Ready);
+    }
 
     #[test]
     fn unattended_capture_waits_for_real_sources_and_storage_not_models_or_optional_setup() {

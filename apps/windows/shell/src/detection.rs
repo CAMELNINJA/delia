@@ -308,6 +308,12 @@ static RECORDING: Mutex<RecorderStatus> = Mutex::new(RecorderStatus {
     sources: Vec::new(),
 });
 
+/// Recording R36: whether a recording is paused, so its devices stay closed until Resume.
+pub(crate) fn recording_paused() -> bool {
+    let recording = RECORDING.lock().unwrap();
+    recording.recording.is_some() && recording.paused
+}
+
 fn wake(wake: Wake) {
     if let Some(runner) = RUNNER.lock().unwrap().as_ref() {
         let _ = runner.send(wake);
@@ -754,12 +760,6 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
         };
         let apps = holding(&rules, &processes);
         let allowed = ready && capture_ready(app) && complete;
-        if offers_allowed && !allowed {
-            let Some(_fence) = current(generation) else {
-                return;
-            };
-            crate::island::prompt(app, None);
-        }
         if allowed
             && !offers_allowed
             && let Some(pending) = &mut pending_automatic
@@ -852,6 +852,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                     (meeting, episode)
                 });
                 let request = StopRequest {
+                    pauses: app.state::<NotesState>().notes.pauses(&note),
                     note,
                     left,
                     inferred,
@@ -1046,6 +1047,8 @@ struct StopRequest {
     left: Instant,
     inferred: bool,
     next: Option<(String, Option<u64>)>,
+    /// The recording's pauses as the call's end was decided: one made since, also resumed, keeps it (recording R36).
+    pauses: Option<u32>,
     rules: Rules,
     generation: u64,
     retried: bool,
@@ -1109,6 +1112,7 @@ fn stop(app: &AppHandle, request: StopRequest) {
         left,
         inferred,
         next,
+        pauses,
         rules,
         generation,
         retried,
@@ -1126,6 +1130,9 @@ fn stop(app: &AppHandle, request: StopRequest) {
         // R5's continuation: the next call's note starts first, inside this runner's fence, and the note ends whole
         // as it does, the next call's start being in its last seconds.
         if let Some((next, episode)) = next {
+            if notes.pauses(&note) != pauses {
+                return wake(Wake::Refused(note));
+            }
             let authorized = {
                 let settings = state.settings.lock().unwrap();
                 settings.detect_meetings && settings.record_meetings
@@ -1156,7 +1163,11 @@ fn stop(app: &AppHandle, request: StopRequest) {
                         Err(text) => {
                             // The old recording was accepted. Keep its already captured samples, without attempting
                             // another new note. A user's Pause or replacement note still wins the guarded stop.
-                            finish_whole(&handle, &note, inferred);
+                            if notes.pauses(&note) == pauses {
+                                finish_whole(&handle, &note, inferred);
+                            } else {
+                                wake(Wake::Refused(note));
+                            }
                             drop(_fence);
                             crate::error_dialog(&text);
                         }
@@ -1672,6 +1683,7 @@ mod continuation_gate_tests {
             left: Instant::now(),
             inferred: false,
             next: Some(("Teams".into(), Some(7))),
+            pauses: Some(0),
             rules: rules(),
             generation: 1,
             retried: false,

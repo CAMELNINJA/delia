@@ -2114,6 +2114,12 @@ export const S = {
     const es = "Abrir la configuración de asistentes";
     return pick(en, ru, es);
   },
+  setupCaptureBlocked(): string {
+    const en = "Delia does not offer to record calls: the storage check or both sound checks did not pass. Run them again in Settings, under Setup.";
+    const ru = "Delia не предлагает записывать звонки: не пройдена проверка хранилища или обе проверки звука. Запустите их снова в настройках, в разделе «Подготовка».";
+    const es = "Delia no ofrece grabar llamadas: no se superó la comprobación de almacenamiento o ninguna de las de sonido. Repítelas en Ajustes, en Configuración.";
+    return pick(en, ru, es);
+  },
   welcomeCaptureWait(): string {
     const en = "Automatic recording waits for the audio and storage checks.";
     const ru = "Автоматическая запись ждёт завершения проверки звука и хранилища.";

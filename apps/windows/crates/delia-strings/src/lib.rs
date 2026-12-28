@@ -2484,6 +2484,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn setup_capture_blocked() -> String {
+        let en = "Delia does not offer to record calls: the storage check or both sound checks did not pass. Run them again in Settings, under Setup.";
+        let ru = "Delia не предлагает записывать звонки: не пройдена проверка хранилища или обе проверки звука. Запустите их снова в настройках, в разделе «Подготовка».";
+        let es = "Delia no ofrece grabar llamadas: no se superó la comprobación de almacenamiento o ninguna de las de sonido. Repítelas en Ajustes, en Configuración.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn welcome_capture_wait() -> String {
         let en = "Automatic recording waits for the audio and storage checks.";
         let ru = "Автоматическая запись ждёт завершения проверки звука и хранилища.";
