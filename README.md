@@ -46,7 +46,8 @@ The Windows installer is unsigned, so Windows may warn you or block it. If it is
 blocked, leave your security protections on and contact support or your IT team,
 or wait for a signed installer. If Windows allows installation, no administrator
 rights are needed. Once installed, Delia looks for a newer version once a day and
-installs it the next time she starts; you can turn that off in Settings.
+installs it the next time she starts; you can turn that off in Settings. Installing a
+newer version over an old one keeps your recordings, notes and settings.
 
 ## What you can do
 
