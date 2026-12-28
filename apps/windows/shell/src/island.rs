@@ -2815,7 +2815,11 @@ impl Window {
         };
         let shown_ms = match state.try_borrow_mut() {
             Ok(mut state) => {
-                if state.transient && state.prompt.as_ref().map(|(shown, _)| shown) == offer {
+                // Detection offers each call once, so the same app again is its next call, with its own time.
+                if state.transient
+                    && !matches!(offer, Some(Offer::Meeting(_)))
+                    && state.prompt.as_ref().map(|(shown, _)| shown) == offer
+                {
                     return;
                 }
                 if keeps(state.prompt.as_ref().map(|(shown, _)| shown), offer) {

@@ -385,6 +385,10 @@ impl Setup {
         let states = runner.states();
         let mut persisted = states.clone();
         persisted.push((ASSISTANTS_INTRODUCED.to_string(), StepState::Done));
+        // The saved result is of another microphone until the new probe ran, so a launch before that probes again.
+        if self.mic_recheck.load(Ordering::SeqCst) {
+            persisted.retain(|(id, _)| id != "mic-test");
+        }
         if self.writable
             && let Err(e) = save_setup_state(&self.dir, &persisted)
         {

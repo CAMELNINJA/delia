@@ -263,6 +263,8 @@ enum Wake {
     /// R5: what holds the microphone was uncertain as this note's continuation was decided. It is decided again once
     /// after the sustain time, then at each change of the sessions, the settings or the recorder (`Continuation`).
     RetryContinuation(String),
+    /// R5: the recording ended without a new note for this app's call, which goes on: it is offered.
+    Offer(String),
     DeferContinuation(String),
     /// Detection was turned off.
     Quit,
@@ -374,6 +376,11 @@ enum ContinuationDecision {
 
 /// Only a whole current observation of the intended next app, still the same episode and authorized, can start
 /// a new unattended note. A confirmed ended call may finish uncut even when the next start is refused.
+/// R4: a call in a browser is only ever offered, a next call too.
+fn starts_unasked(rules: &Rules, app: &str) -> bool {
+    rules.apps.iter().any(|a| a.name == app && !a.browser)
+}
+
 fn continuation_decision(
     next: &str,
     fresh: Option<&[String]>,
@@ -961,6 +968,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                         continuation.defer(&note);
                     }
                 }
+                Ok(Wake::Offer(app)) => detector.offer_again(&app),
                 Ok(Wake::Refused(note)) => detector.refused(&note),
                 Ok(Wake::Sounding(note)) => detector.sounding(&note),
                 Ok(Wake::Changed | Wake::Quiet) | Err(RecvTimeoutError::Timeout) => {}
@@ -1136,7 +1144,8 @@ fn stop(app: &AppHandle, request: StopRequest) {
             let authorized = {
                 let settings = state.settings.lock().unwrap();
                 settings.detect_meetings && settings.record_meetings
-            } && capture_ready(&handle);
+            } && capture_ready(&handle)
+                && starts_unasked(&rules, &next);
             let decision = {
                 let known = HOLDING.lock().unwrap();
                 let same =
@@ -1173,7 +1182,10 @@ fn stop(app: &AppHandle, request: StopRequest) {
                         }
                     }
                 }
-                ContinuationDecision::Finish => finish_whole(&handle, &note, inferred),
+                ContinuationDecision::Finish => {
+                    finish_whole(&handle, &note, inferred);
+                    wake(Wake::Offer(next));
+                }
                 ContinuationDecision::Recheck => {
                     // No lock across the bounded timer or a dialog.
                     drop(_fence);
@@ -1610,7 +1622,7 @@ mod tests {
 mod continuation_gate_tests {
     use super::{
         Continuation, ContinuationDecision, ContinuationRetry, StopRequest, continuation_decision,
-        continuation_retry, episode_in, rules,
+        continuation_retry, episode_in, rules, starts_unasked,
     };
     use delia_core::clock::Instant;
 
@@ -1708,6 +1720,14 @@ mod continuation_gate_tests {
         assert!(continuation.take_due().is_none(), "then only at a change");
         continuation.changed();
         assert!(continuation.take_due().is_some());
+    }
+
+    // spec: detection R4 R5
+    #[test]
+    fn a_next_call_in_a_browser_never_starts_without_a_click() {
+        assert!(starts_unasked(&rules(), "Teams"));
+        assert!(!starts_unasked(&rules(), "Chrome"));
+        assert!(!starts_unasked(&rules(), "Unlisted"));
     }
 
     // spec: detection R4 R5
