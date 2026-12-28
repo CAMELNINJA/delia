@@ -704,6 +704,7 @@ mod tests {
         Kind, Row, Running, SETUP, base64, copy_text, expand, filled, find_program, found_first,
         link, percent, setup_text,
     };
+    use crate::strings::s;
     use serde::Deserialize;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -854,7 +855,7 @@ mod tests {
             assert_eq!(text.id, client.id);
             assert_eq!(copy_text(client, &fixture.helper), text.copy, "{}", text.id);
             assert_eq!(
-                setup_text(client, &fixture.helper),
+                s::each(|| setup_text(client, &fixture.helper))[0],
                 *text.text.as_ref().unwrap_or(&text.copy),
                 "{}",
                 text.id
@@ -871,12 +872,10 @@ mod tests {
                 "{}",
                 text.id
             );
-            assert_eq!(link(client, &fixture.helper), text.link, "{}", text.id);
+            let links = s::each(|| link(client, &fixture.helper));
+            assert_eq!(links[0], text.link, "{}", text.id);
             // Windows opens no link longer than INTERNET_MAX_URL_LENGTH, 2083; 120 of it for a longer user name.
-            for link in s::each(|| link(client, &fixture.helper))
-                .into_iter()
-                .flatten()
-            {
+            for link in links.into_iter().flatten() {
                 assert!(link.len() < 2083 - 120, "{}: {}", text.id, link.len());
             }
         }
