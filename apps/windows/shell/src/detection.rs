@@ -335,7 +335,7 @@ fn complete_observation(whole: bool, stale: bool) -> bool {
 fn fresh_meetings() -> Option<Vec<String>> {
     let mut watch = SessionWatch::start(Arc::new(|| {})).ok()?;
     let observed = watch.holding().ok()?;
-    complete_observation(observed.whole, observed.stale).then(|| {
+    (complete_observation(observed.whole, observed.stale) || watch.settled()).then(|| {
         holding(&rules(), &observed.names)
             .into_iter()
             .map(str::to_string)
@@ -699,7 +699,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     let started = Instant::now();
     let mut detector = Detector::default();
     let mut processes = Vec::new();
-    let (mut read, mut stale, mut whole) = (true, false, false);
+    let (mut read, mut stale, mut whole, mut complete) = (true, false, false, false);
     let mut offers_allowed = false;
     let mut pending_automatic: Option<PendingAutomatic> = None;
     let mut retried_continuation: Option<String> = None;
@@ -729,6 +729,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 Ok(holding) => {
                     stale = holding.stale;
                     whole = holding.whole;
+                    complete = complete_observation(whole, stale) || watch.settled();
                     holding.names
                 }
                 Err(e) => return refused(&e, generation),
@@ -744,7 +745,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             )
         };
         let apps = holding(&rules, &processes);
-        let allowed = ready && capture_ready(app) && complete_observation(whole, stale);
+        let allowed = ready && capture_ready(app) && complete;
         if offers_allowed && !allowed {
             let Some(_fence) = current(generation) else {
                 return;
@@ -762,7 +763,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 recorder_revision,
                 automatic,
                 slot_free: running.is_none() && !recording.saving,
-                complete: complete_observation(whole, stale),
+                complete,
                 episode: detector.episode_start(&pending.offer.meeting),
             })
         }) {
@@ -794,7 +795,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             None => {}
         }
         WAITING.store(detector.waiting_for_quiet(), Ordering::Relaxed);
-        let episodes = if complete_observation(whole, stale) {
+        let episodes = if complete {
             apps.iter()
                 .filter_map(|app| {
                     detector

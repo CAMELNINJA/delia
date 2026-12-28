@@ -25,6 +25,11 @@ impl SessionWatch {
             whole: true,
         })
     }
+
+    /// The server answered for every source.
+    pub fn settled(&self) -> bool {
+        true
+    }
 }
 
 /// What a read found: the names, and whether some are of an earlier read, which is never so here.
