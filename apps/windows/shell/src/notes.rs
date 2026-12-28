@@ -68,6 +68,7 @@ pub fn open(
             let _ = handle.emit("recorder-status", &status_view(&handle, &status));
             crate::island::recorder(&handle, &status);
             crate::detection::recorder(&status);
+            crate::setup::recorder(&handle);
             crate::tray::recorder(&handle, status);
             // Recording R45: a recording that started or ended may start or end a call.
             crate::call::changed(&handle);

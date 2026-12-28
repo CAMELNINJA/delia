@@ -1833,6 +1833,14 @@ impl Notes {
         Ok(CallEndStop::Stopped)
     }
 
+    /// R36: how often the recording of `id` was paused; `None` when it is not the one running.
+    pub fn pauses(&self, id: &str) -> Option<u32> {
+        let slot = self.inner.recorder.lock().unwrap();
+        slot.as_ref()
+            .filter(|live| live.recorder.id == id)
+            .map(|live| live.recorder.pauses)
+    }
+
     /// Detection R5's continuation: a new note titled `title` starts recording while the recording of `id` goes on in
     /// the slot, so a Stop or a Pause meanwhile still reaches it; once the new devices are open, the two swap in one
     /// step, while that recording is still the slot's, not paused, or for an `inferred` stop never paused, and it then
@@ -3006,11 +3014,14 @@ mod tests {
         );
         let id = recording_in_slot(&notes);
         notes.set_my_notes(&id, "Keep the agenda".into()).unwrap();
+        assert_eq!(notes.pauses("other"), None);
+        assert_eq!(notes.pauses(&id), Some(0));
         assert_eq!(
             notes.stop_running_whole("other", false),
             Ok(CallEndStop::Refused)
         );
         notes.pause().unwrap();
+        assert_eq!(notes.pauses(&id), Some(1));
         assert_eq!(
             notes.stop_running_whole(&id, false),
             Ok(CallEndStop::Refused)

@@ -1,7 +1,8 @@
 <script lang="ts">
   // The guided setup page (design 7.11): automatic steps run on their own; the page shows how far they are.
+  import CaptureNotice from "../components/CaptureNotice.svelte";
   import StepList from "../lib/StepList.svelte";
-  import { captureChecksPending, technicalProgress } from "../lib/setup.ts";
+  import { technicalProgress } from "../lib/setup.ts";
   import type { Action, StepView } from "../lib/setup.ts";
   import { S } from "../lib/strings.ts";
 
@@ -15,9 +16,7 @@
 
 <h1>{S.setupTitle()}</h1>
 <p class="progress" role="status">{S.setupProgress(String(p.done), String(p.total))}</p>
-{#if captureChecksPending(steps)}
-  <p>{S.welcomeCaptureWait()}</p>
-{/if}
+<CaptureNotice {steps} />
 <StepList {steps} {micDenied} {onAction} />
 
 <style>

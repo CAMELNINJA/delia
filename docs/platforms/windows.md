@@ -225,6 +225,7 @@ What the shortcuts do is [Shortcuts](../specs/shortcuts.md).
 | Command | What it does |
 |---|---|
 | `setup_view()` | Returns the steps. |
+| `setup_capture()` | Returns `ready`, `waiting` or `blocked`: whether calls may be offered and recorded automatically. |
 | `setup_retry(id)` | Retries a failed step (R4). |
 | `setup_skip(id)` | Skips a failed step or a waiting card (R5). |
 | `setup_rerun(id)` | Runs a done or skipped step again (R6). |

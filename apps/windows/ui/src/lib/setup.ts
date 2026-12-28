@@ -14,6 +14,9 @@ export interface StepView {
   progress: number | null;
 }
 
+/** The shell's `setup_capture()`: whether calls may be offered and recorded automatically (R13). */
+export type CaptureChecks = "ready" | "waiting" | "blocked";
+
 /** The payload of the shell's `setup-changed` event: every step, and a number that starts at 1 and grows with each change. */
 export interface SetupChanged {
   seq: number;
