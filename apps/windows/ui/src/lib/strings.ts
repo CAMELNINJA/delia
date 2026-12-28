@@ -1460,10 +1460,16 @@ export const S = {
     const es = "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.";
     return pick(en, ru, es);
   },
+  mcpRequest(a0: string): string {
+    const en = "Connect Delia to this Claude app. Delia is the app on this computer that records and transcribes my calls; its local MCP server lets you read them. 1. Find the claude_desktop_config.json this app uses: on Windows under %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude or %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, on Linux in ~/.config/Claude. If there are several, take the one changed last. 2. Keep a copy of it beside it, then add this and leave everything else as it is, replacing an older \"delia\" entry: {0} 3. Check that the file is still valid JSON, then tell me to quit Claude completely and open it again. Change nothing else.";
+    const ru = "Подключи к этому приложению Claude программу Delia, она записывает мои звонки. 1. Найди его claude_desktop_config.json: в Windows %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, в Linux ~/.config/Claude. Нужен изменённый последним. 2. Сохрани копию рядом и добавь это вместо старой записи \"delia\", остальное не меняй: {0} 3. Проверь JSON и скажи мне полностью закрыть Claude и открыть снова.";
+    const es = "Conecta Delia a esta aplicación Claude. Delia graba y transcribe mis llamadas en este ordenador; su servidor MCP local te permite leerlas. 1. Busca el claude_desktop_config.json que usa esta aplicación: en Windows, %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude, %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude; en Linux, ~/.config/Claude. Si hay varios, usa el último modificado. 2. Guarda una copia al lado, añade esto en lugar de la entrada \"delia\" anterior y deja lo demás como está: {0} 3. Comprueba que el JSON sigue siendo válido y dime que cierre Claude del todo y lo abra de nuevo. No cambies nada más.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   mcpPasteChat(a0: string): string {
-    const en = "Paste it into a new chat in the Code tab of {0} and send it.";
-    const ru = "Вставьте его в новый чат на вкладке Code в {0} и отправьте.";
-    const es = "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo.";
+    const en = "Paste it into a new chat in the Code tab of {0} and send it. Without that tab, follow its steps yourself.";
+    const ru = "Вставьте его в новый чат на вкладке Code в {0} и отправьте. Если такой вкладки нет, выполните его шаги сами.";
+    const es = "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo. Si no tienes esa pestaña, sigue sus pasos tú mismo.";
     return fill(pick(en, ru, es), [a0]);
   },
   mcpSendIn(a0: string): string {

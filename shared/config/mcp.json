@@ -85,7 +85,6 @@
         "scheme": "claude",
         "link": "claude://code/new?q={0}",
         "encoding": "percent",
-        "prompt": "Connect Delia to this Claude app. Delia is the app on this computer that records and transcribes my calls; its local MCP server lets you read them.\n\n1. Find the claude_desktop_config.json this app uses: on Windows under %LOCALAPPDATA%\\Claude-Data*, %APPDATA%\\Claude or %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude, on Linux in ~/.config/Claude. If there are several, take the one changed last.\n2. Keep a copy of it beside it, then add this and leave everything else as it is, replacing an older \"delia\" entry:\n\n{0}\n\n3. Check that the file is still valid JSON, then tell me to quit Claude completely and open it again.\n\nChange nothing else.",
         "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
       },
       {
