@@ -3,13 +3,13 @@
 
 import { S } from "./strings.ts";
 
-export type AppKind = "command" | "link" | "copy";
+export type AppKind = "command" | "link" | "prompt" | "copy";
 
 export interface AppRow {
   id: string;
   kind: AppKind;
   found: boolean;
-  /** What Copy gives, with the helper's path in it. */
+  /** What Copy gives, with the helper's path in it: a command, an entry, or a request to the app's assistant. */
   copy: string;
 }
 
@@ -45,7 +45,7 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
     case "slow":
       return { text: S.mcpSlow(name), choose: false };
     case "opened":
-      return { text: S.mcpFinishIn(name), choose: false };
+      return { text: row.kind === "prompt" ? S.mcpSendIn(name) : S.mcpFinishIn(name), choose: false };
     case "notFound":
       return { text: S.mcpNotFoundPc(name), choose: row.kind === "command" };
     case "cancelled":
@@ -53,7 +53,10 @@ export function connectedLine(row: AppRow, connected: Connected): { text: string
   }
 }
 
-/** Where a copied text goes: a terminal for a command, the app's own settings for an entry. */
+/** Where a copied text goes: a terminal for a command, a chat for a request, the app's own settings for an entry. */
 export function pasteLine(row: AppRow): string {
+  if (row.kind === "prompt") {
+    return S.mcpPasteChat(appName(row.id));
+  }
   return row.kind === "command" ? S.mcpPasteConsole() : S.mcpPasteSettings(appName(row.id));
 }

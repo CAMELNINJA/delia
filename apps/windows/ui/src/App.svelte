@@ -516,9 +516,15 @@
     flex-direction: column;
     gap: 4px;
     box-sizing: border-box;
-    width: 220px;
+    flex: none;
+    width: max-content;
+    min-width: 220px;
     min-height: 0;
     padding: 12px 4px;
+  }
+  /* The pages' names set the pane's width, each on one line in every language; what else it holds takes that width. */
+  nav > :global(:not(a)) {
+    contain: inline-size;
   }
   .app {
     margin: 4px 16px 12px;
@@ -534,11 +540,8 @@
     border-radius: var(--radius-control);
     text-decoration: none;
   }
-  nav a[data-page="assistants"] {
-    overflow-wrap: anywhere;
-  }
-  nav a[data-page="assistants"] .icon {
-    flex: 0 0 16px;
+  nav > a {
+    white-space: nowrap;
   }
   nav a:hover {
     background: var(--fill-subtle-hover);
@@ -717,7 +720,7 @@
      space around the page, so a note beside the list keeps its room. */
   @media (max-width: 1007px) {
     nav {
-      width: 160px;
+      min-width: 160px;
     }
     main {
       padding: 20px 24px 32px;
