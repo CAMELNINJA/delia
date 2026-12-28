@@ -251,8 +251,13 @@ impl SessionWatch {
         {
             let mut made = self.made.lock().unwrap();
             // SAFETY: a plain query of a session this watch holds.
-            made.retain(|session| {
-                unsafe { session.GetState() }.is_ok_and(|state| state != AudioSessionStateExpired)
+            made.retain(|session| match unsafe { session.GetState() } {
+                Ok(state) => state != AudioSessionStateExpired,
+                // Not answered is no end: this read is not whole.
+                Err(_) => {
+                    complete = false;
+                    false
+                }
             });
             found.extend(made.iter().map(|session| (session.clone(), None)));
         }

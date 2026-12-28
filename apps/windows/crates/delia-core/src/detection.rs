@@ -421,6 +421,14 @@ impl Detector {
         });
     }
 
+    /// R4, R5: the call of `app` that began during a recording got no note of its own, so it is offered as any call is
+    /// once that recording ended.
+    pub fn offer_again(&mut self, app: &str) {
+        if let Some(episode) = self.episodes.get_mut(app) {
+            episode.offered = false;
+        }
+    }
+
     /// R5: whether the stop of `note` is still under way at the last step.
     pub fn is_stopping(&self, note: &str) -> bool {
         self.stopping.as_ref().is_some_and(|s| s.note == note)
@@ -585,7 +593,45 @@ mod tests {
 
 #[cfg(test)]
 mod setup_offer_tests {
-    use super::{Action, Detector, MeetingApp, Rules};
+    use super::{Action, Detector, MeetingApp, Rules, Running};
+
+    // spec: detection R4 R5
+    #[test]
+    fn a_call_begun_during_a_recording_that_gets_no_note_is_offered_once_it_ended() {
+        let rules = Rules {
+            sustain_ms: 5_000,
+            grace_ms: 20_000,
+            margin_ms: 5_000,
+            floor_ms: 30_000,
+            call_min_ms: 120_000,
+            call_end_quiet_ms: 60_000,
+            apps: vec![MeetingApp {
+                name: "Browser".into(),
+                windows: vec![],
+                browser: true,
+            }],
+        };
+        let mut detector = Detector::default();
+        let running = Some(Running {
+            note: "n1",
+            paused: false,
+            paused_once: false,
+            others_lines: 0,
+            others_quiet: None,
+        });
+        let step = |detector: &mut Detector, now, running| {
+            detector.step_with_offers(&rules, now, &["Browser"], running, true, true)
+        };
+        assert!(step(&mut detector, 0, running).is_none());
+        assert!(step(&mut detector, 5_000, running).is_none());
+        assert!(step(&mut detector, 6_000, None).is_none(), "it saw one");
+        detector.offer_again("Browser");
+        assert!(matches!(
+            step(&mut detector, 7_000, None),
+            Some(Action::Prompt(name)) if name == "Browser"
+        ));
+        assert!(step(&mut detector, 8_000, None).is_none(), "once");
+    }
 
     #[test]
     fn a_call_that_ends_during_setup_never_starts_later_but_a_current_call_can() {
