@@ -73,7 +73,7 @@ can keep with your other notes.
 
 **Use your notes with another AI assistant.** Choose Connect AI assistants in
 the sidebar to find Claude Code, Codex, Claude, Cursor and VS Code. On Windows
-and Linux the same page is available from Home and Settings › Sharing; on the
+and Linux the same page is available from Settings › Sharing; on the
 Mac the sidebar or Home opens Settings › AI apps. The local helper can read all ready saved calls,
 but cannot edit notes or read audio. First-run setup offers this optional step;
 opening or skipping it does not enable access. New installs start with access

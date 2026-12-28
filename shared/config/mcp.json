@@ -81,8 +81,10 @@
       },
       {
         "id": "claude-desktop",
-        "kind": "copy",
+        "kind": "prompt",
         "scheme": "claude",
+        "link": "claude://code/new?q={0}",
+        "encoding": "percent",
         "copy": "{\"mcpServers\": {\"delia\": {\"command\": {0}}}}"
       },
       {

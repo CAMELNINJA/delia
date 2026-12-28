@@ -39,12 +39,15 @@ struct Setup {
     clients: Vec<Client>,
 }
 
-/// How an app takes Delia: its own command, its install link, or a text the user pastes into its settings.
+/// How an app takes Delia: its own command, its install link, a request the user sends in its chat, or a text the user
+/// pastes into its settings.
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Kind {
     Command,
     Link,
+    /// A request to the app's own assistant, which its link opens ready to send: the assistant adds Delia.
+    Prompt,
     Copy,
 }
 
@@ -216,7 +219,7 @@ pub async fn mcp_connect(app: AppHandle, id: String, choose: bool) -> Result<Con
     };
     let helper = helper()?;
     match client.kind {
-        Kind::Link => {
+        Kind::Link | Kind::Prompt => {
             let link = link(client, &helper).ok_or_else(|| s::error_unexpected(&id))?;
             Ok(match open_on_main(&app, link) {
                 Ok(()) => Connected::Opened,
@@ -323,7 +326,7 @@ fn view(on: bool) -> Result<McpView, String> {
         Kind::Command => client.program.as_deref().is_some_and(|program| {
             find_program(program, &folders, &SETUP.extensions, Path::is_file).is_some()
         }),
-        Kind::Link | Kind::Copy => client.scheme.as_deref().is_some_and(registered),
+        Kind::Link | Kind::Prompt | Kind::Copy => client.scheme.as_deref().is_some_and(registered),
     };
     let rows: Vec<Row> = SETUP
         .clients
@@ -332,7 +335,7 @@ fn view(on: bool) -> Result<McpView, String> {
             id: client.id.clone(),
             kind: client.kind,
             found: found(client),
-            copy: copy_text(client, &helper),
+            copy: setup_text(client, &helper),
         })
         .collect();
     Ok(McpView {
@@ -380,9 +383,19 @@ fn copy_text(client: &Client, helper: &Path) -> String {
     }
     let path = match client.kind {
         Kind::Command => helper.display().to_string(),
-        Kind::Link | Kind::Copy => json_path(helper),
+        Kind::Link | Kind::Prompt | Kind::Copy => json_path(helper),
     };
     client.copy.replace("{0}", &path)
+}
+
+/// R1: what Copy gives: a prompt app's whole request, in the app's language and around the entry, else `copy_text`.
+fn setup_text(client: &Client, helper: &Path) -> String {
+    let entry = copy_text(client, helper);
+    if client.kind == Kind::Prompt {
+        s::mcp_request(&entry)
+    } else {
+        entry
+    }
 }
 
 /// A command's arguments with `{0}` the helper's path, each one argument, never through a shell.
@@ -394,12 +407,16 @@ fn filled(arguments: &[String], helper: &Path) -> Vec<String> {
         .collect()
 }
 
-/// R1: a link app's link, its payload with `{0}` the helper's path as a JSON string, encoded as `encoding` says.
+/// R1: a prompt app's link, with its request, or a link app's, its payload with `{0}` the helper's path as a JSON string, encoded as `encoding` says.
 fn link(client: &Client, helper: &Path) -> Option<String> {
-    let payload = client
-        .payload
-        .as_deref()?
-        .replace("{0}", &json_path(helper));
+    let payload = if client.kind == Kind::Prompt {
+        setup_text(client, helper)
+    } else {
+        client
+            .payload
+            .as_deref()?
+            .replace("{0}", &json_path(helper))
+    };
     let encoded = match client.encoding? {
         Encoding::Base64 => base64(payload.as_bytes())
             .replace('+', "%2B")
@@ -685,8 +702,9 @@ fn run(program: &Path, arguments: &[String]) -> Connected {
 mod tests {
     use super::{
         Kind, Row, Running, SETUP, base64, copy_text, expand, filled, find_program, found_first,
-        link, percent,
+        link, percent, setup_text,
     };
+    use crate::strings::s;
     use serde::Deserialize;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -748,6 +766,9 @@ mod tests {
     struct Text {
         id: String,
         copy: String,
+        /// What Copy gives when it is more than `copy`, a prompt app's request.
+        #[serde(default)]
+        text: Option<String>,
         #[serde(default)]
         arguments: Vec<String>,
         #[serde(default)]
@@ -816,6 +837,10 @@ mod tests {
                         client.id
                     );
                 }
+                Kind::Prompt => {
+                    assert!(client.scheme.is_some() && client.encoding.is_some());
+                    assert!(client.link.as_deref().is_some_and(|l| l.contains("{0}")));
+                }
                 Kind::Copy => assert!(client.scheme.is_some(), "{}", client.id),
             }
         }
@@ -830,6 +855,12 @@ mod tests {
             assert_eq!(text.id, client.id);
             assert_eq!(copy_text(client, &fixture.helper), text.copy, "{}", text.id);
             assert_eq!(
+                s::each(|| setup_text(client, &fixture.helper))[0],
+                *text.text.as_ref().unwrap_or(&text.copy),
+                "{}",
+                text.id
+            );
+            assert_eq!(
                 filled(&client.arguments, &fixture.helper),
                 text.arguments,
                 "{}",
@@ -841,7 +872,12 @@ mod tests {
                 "{}",
                 text.id
             );
-            assert_eq!(link(client, &fixture.helper), text.link, "{}", text.id);
+            let links = s::each(|| link(client, &fixture.helper));
+            assert_eq!(links[0], text.link, "{}", text.id);
+            // Windows opens no link longer than INTERNET_MAX_URL_LENGTH, 2083; 120 of it for a longer user name.
+            for link in links.into_iter().flatten() {
+                assert!(link.len() < 2083 - 120, "{}: {}", text.id, link.len());
+            }
         }
     }
 

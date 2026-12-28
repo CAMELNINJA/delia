@@ -10,7 +10,7 @@
 <script lang="ts">
   // Connect AI assistants (docs/specs/mcp.md R1): the local MCP server's switch, the sentence that an app the user
   // connects can send what it reads to its own provider, and a row for each AI app, the ones found on this PC first:
-  // Connect runs the app's own command or opens its install link, Choose… names its program when it was not found,
+  // Connect runs the app's own command, opens its install link or opens its chat with the request ready, Choose… names its program when it was not found,
   // and Copy gives what to paste into it. Connect and Copy turn the switch on first.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -132,14 +132,6 @@
         {/if}
         <button type="button" aria-label={S.mcpCopyLabel(name)} onclick={() => copy(row)}>{S.mcpCopy()}</button>
       </div>
-      {#if row.kind === "copy"}
-        <ol class="steps">
-          <li>{S.mcpClaudeStep1()}</li>
-          <li>{S.mcpClaudeStep2()}</li>
-          <li>{S.mcpClaudeStep3()}</li>
-          <li>{S.mcpClaudeStep4()}</li>
-        </ol>
-      {/if}
       {#if line}
         <p class="line" role="status">
           {line.text}
@@ -182,10 +174,6 @@
   .name {
     flex: 1 1 auto;
     font-weight: 600;
-  }
-  .steps {
-    margin: 4px 0 0;
-    padding-left: 20px;
   }
   .line {
     display: flex;

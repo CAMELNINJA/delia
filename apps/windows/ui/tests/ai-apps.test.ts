@@ -35,3 +35,12 @@ test("a command is pasted in a terminal and an entry in the app's settings", () 
   assert.equal(pasteLine(row("cursor", "link")), S.mcpPasteSettings(S.mcpAppCursor()));
   assert.equal(pasteLine(row("claude-desktop", "copy")), S.mcpPasteSettings(S.mcpAppClaudeDesktop()));
 });
+
+// spec: mcp R1
+test("a request to an app's assistant is sent in its chat", () => {
+  const claude: AppRow = { id: "claude-desktop", kind: "prompt", found: true, copy: "" };
+  const name = S.mcpAppClaudeDesktop();
+  assert.deepEqual(connectedLine(claude, "opened"), { text: S.mcpSendIn(name), choose: false });
+  assert.deepEqual(connectedLine(claude, "notFound"), { text: S.mcpNotFoundPc(name), choose: false });
+  assert.equal(pasteLine(claude), S.mcpPasteChat(name));
+});
