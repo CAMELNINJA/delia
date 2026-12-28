@@ -1205,6 +1205,78 @@
         "mac"
       ]
     },
+    "changes.whats-new": {
+      "en": "After an update Delia tells you what changed. You can read it again in Settings, under What's new.",
+      "ru": "После обновления Delia рассказывает, что изменилось. Прочитать ещё раз можно в Настройках, в разделе «Что нового».",
+      "es": "Después de una actualización, Delia te cuenta qué ha cambiado. Puedes volver a leerlo en Configuración, en Novedades.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.claude-request": {
+      "en": "Connect Claude by sending it a ready request. There is no file to edit by hand.",
+      "ru": "Claude подключается готовым запросом, который вы отправляете ему в чат. Править файл вручную не нужно.",
+      "es": "Conecta Claude enviándole una petición ya escrita. No hay que editar ningún archivo a mano.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.sidebar-fits": {
+      "en": "Every page name fits on one line in the sidebar, and Home is less crowded.",
+      "ru": "Названия страниц в боковой панели помещаются в одну строку, а на Главной стало свободнее.",
+      "es": "Los nombres de las páginas caben en una línea en la barra lateral, e Inicio está más despejado.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.installer-notes-stay": {
+      "en": "The Windows installer says that your recordings, notes and settings stay.",
+      "ru": "Установщик для Windows говорит, что записи, заметки и настройки останутся.",
+      "es": "El instalador de Windows avisa de que tus grabaciones, notas y ajustes se conservan.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.assistants-page": {
+      "en": "Connect AI assistants is a page of its own, for Claude Code, Codex, Claude, Cursor and VS Code.",
+      "ru": "Для подключения ИИ-помощников есть отдельная страница: Claude Code, Codex, Claude, Cursor и VS Code.",
+      "es": "Conectar asistentes de IA tiene su propia página, para Claude Code, Codex, Claude, Cursor y VS Code.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.toolbar-hidden": {
+      "en": "The floating toolbar can stay hidden and appear only to offer a call.",
+      "ru": "Плавающую панель можно скрыть, чтобы она появлялась только с предложением записать звонок.",
+      "es": "La barra flotante puede quedarse oculta y aparecer solo para ofrecer una llamada.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.next-call-offered": {
+      "en": "When a call in a browser follows another, Delia offers to record it and never starts by itself.",
+      "ru": "Если в браузере один звонок следует за другим, Delia предлагает записать его и не начинает сама.",
+      "es": "Si una llamada en el navegador sigue a otra, Delia ofrece grabarla y nunca empieza sola.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.news": {
+      "en": "What's new",
+      "ru": "Что нового",
+      "es": "Novedades",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "update.news-in": {
+      "en": "What's new in {0}",
+      "ru": "Что нового в {0}",
+      "es": "Novedades de la {0}",
+      "platforms": [
+        "windows"
+      ]
+    },
     "update.recording": {
       "en": "Stop the recording first, then restart to update.",
       "ru": "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её.",

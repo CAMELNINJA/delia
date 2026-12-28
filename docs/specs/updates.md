@@ -8,6 +8,7 @@ Only a build made for it updates itself: one built with the update server's addr
 
 - Settings begins with the version ([Guided setup](setup.md) R25). Under it: where the update is, Check for updates, and the switch "Update Delia automatically", on by default.
 - Once a newer version is downloaded, Settings and the sidebar's foot offer Restart to update. Whoever does not click gets it the next time Delia starts, on Windows with the installer's small progress window, or with no window at a launch at login; on the Mac with no window, a few seconds before Delia's icon shows.
+- After an update the sidebar's foot offers What's new, which opens the list of changes in Settings (R6).
 - Nothing pops up, and a recording is never interrupted.
 - A Mac's Delia that cannot replace itself where it is, as on its disk image or in a folder the user cannot change, says in Settings to move it (`update.move-mac`) and looks for nothing.
 
@@ -22,6 +23,8 @@ Only a build made for it updates itself: one built with the update server's addr
 - **R4** Restart to update quits as Quit does, saves everything first and then starts the installer. While a recording runs or is being saved it refuses and says to stop the recording first.
   - Mac: Delia opens again by itself once it has quit, and that launch installs the update, also one an earlier launch tried.
 - **R5** With the switch off Delia neither looks nor downloads by itself, a download by itself under way stops, and Check for updates still works; an update downloaded already still installs at the next launch. Turning it on looks at once.
+
+- **R6** Each version says what it changed, in the user's words and language. Settings lists it under What's new, the running version first. After an update the sidebar's foot offers What's new in that version until Settings has been opened, where the list is then open; a first install is offered nothing. The lines come with the program, so nothing is asked of a server, and which version was seen stays in the window's own storage in the data folder. Windows and Linux.
 
 ## Settings and defaults
 
@@ -46,6 +49,6 @@ Only a build made for it updates itself: one built with the update server's addr
 
 - The list, its signature and the comparison: `apps/windows/crates/delia-net/src/update.rs`.
 - The looks, the download, the install and the commands `update_get`, `update_auto_set`, `update_check` and `update_install`: `apps/windows/shell/src/update.rs`, called from `apps/windows/shell/src/lib.rs`.
-- The page: `apps/windows/ui/src/components/Updates.svelte`, `apps/windows/ui/src/lib/update.ts`, and the sidebar in `apps/windows/ui/src/App.svelte`.
+- The page: `apps/windows/ui/src/components/Updates.svelte`, `apps/windows/ui/src/lib/update.ts`, the changes of R6 in `apps/windows/ui/src/lib/changes.ts`, and the sidebar in `apps/windows/ui/src/App.svelte`.
 - Mac: the list and the comparison in `apps/mac/Packages/DeliaCore/Sources/DeliaCore/Release.swift`; its GET and the image's download in `apps/mac/Packages/DeliaKit/Sources/DeliaNet/UpdateList.swift` and `ModelDownloader.swift`; the looks, Restart to update and the rows of Settings and the sidebar in `apps/mac/App/Updates.swift`; the folder, the signature and the install in `apps/mac/App/UpdateFolder.swift`; called from `apps/mac/App/DeliaApp.swift`. Tested in `apps/mac/AppTests/UpdatesTests.swift` over an image the test makes; a real signed update is an owner check ([Mac](../platforms/mac.md#owner-checks)).
 - The installer closes a running `delia-mcp.exe` and `llama-server.exe` first: `apps/windows/shell/installer-hooks.nsh`.
