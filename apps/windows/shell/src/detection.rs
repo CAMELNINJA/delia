@@ -113,8 +113,9 @@ pub(crate) fn prompt_ms() -> u32 {
 /// The listed apps holding the microphone at a runner's last read, in the file's order, with that runner's
 /// generation: only the running one's count.
 static HOLDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
-// Held under the same generation fence as HOLDING: active, sustained observed episode starts.
-static EPISODES: Mutex<(u64, Vec<(String, u64)>)> = Mutex::new((0, Vec::new()));
+// Held under the same generation fence as HOLDING: active, sustained observed episode starts; `None` after an
+// incomplete read, which neither confirms an episode nor ends it.
+static EPISODES: Mutex<(u64, Option<Vec<(String, u64)>>)> = Mutex::new((0, None));
 
 /// Recording R45: whether an episode of a listed app was open at a runner's last step, with that runner's generation.
 static EPISODE: Mutex<(u64, bool)> = Mutex::new((0, false));
@@ -126,14 +127,14 @@ fn publish(
     generation: u64,
     apps: &[&str],
     open: bool,
-    episodes: Vec<(String, u64)>,
+    episodes: impl Into<Option<Vec<(String, u64)>>>,
     change: AdmissionChange,
 ) {
     if let Some(_fence) = current(generation) {
         // Publish the new winner in the very same fence as its observed episode.
         AUTOMATIC_ADMISSION.lock().unwrap().apply(change);
         *HOLDING.lock().unwrap() = (generation, apps.iter().map(|app| app.to_string()).collect());
-        *EPISODES.lock().unwrap() = (generation, episodes);
+        *EPISODES.lock().unwrap() = (generation, episodes.into());
         *EPISODE.lock().unwrap() = (generation, open);
     }
 }
@@ -257,8 +258,8 @@ enum Wake {
     Refused(String),
     /// R2, R5: the stop of this note's recording was refused as the computer's sound spoke again: the call goes on.
     Sounding(String),
-    /// The current meeting observation is uncertain. Recheck once after sustain time, then wait for an external
-    /// session/setting/recorder change; Stopping holds the old owner and episode until reconsidered.
+    /// R5: what holds the microphone was uncertain as this note's continuation was decided. It is decided again once
+    /// after the sustain time, then at each change of the sessions, the settings or the recorder (`Continuation`).
     RetryContinuation(String),
     DeferContinuation(String),
     /// Detection was turned off.
@@ -343,13 +344,17 @@ fn fresh_meetings() -> Option<Vec<String>> {
     })
 }
 
-fn same_episode(generation: u64, meeting: &str, start: u64) -> bool {
+/// Whether `meeting` still is in the episode that began at `start`; `None` when the last read cannot tell.
+fn same_episode(generation: u64, meeting: &str, start: u64) -> Option<bool> {
     let episodes = EPISODES.lock().unwrap();
-    episodes.0 == generation
-        && episodes
-            .1
-            .iter()
-            .any(|(app, seen)| app == meeting && *seen == start)
+    if episodes.0 != generation {
+        return Some(false);
+    }
+    episode_in(episodes.1.as_deref(), meeting, start)
+}
+
+fn episode_in(seen: Option<&[(String, u64)]>, meeting: &str, start: u64) -> Option<bool> {
+    Some(seen?.iter().any(|(app, at)| app == meeting && *at == start))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -640,7 +645,7 @@ fn record(app: &AppHandle, meeting: &str, generation: u64, offer: Option<&Automa
             offer,
             fresh.as_deref(),
             capture_ready(app),
-            same_episode(generation, meeting, offer.episode),
+            same_episode(generation, meeting, offer.episode) == Some(true),
             authorized,
             slot_free,
         );
@@ -702,9 +707,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     let (mut read, mut stale, mut whole, mut complete) = (true, false, false, false);
     let mut offers_allowed = false;
     let mut pending_automatic: Option<PendingAutomatic> = None;
-    let mut retried_continuation: Option<String> = None;
-    let mut deferred_continuation: Option<String> = None;
-    let mut warned_continuation: Option<String> = None;
+    let mut continuation: Option<Continuation> = None;
     loop {
         let (recording, recorder_revision) = {
             let status = RECORDING.lock().unwrap();
@@ -723,13 +726,17 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
         let ready = capture_ready(app);
         // R5: an episode's end, also one the computer's sound's quiet brings, is decided on a fresh read.
         // A readiness transition cannot turn a cached, outdated meeting observation into an offer.
+        let mut recovered = false;
         if read || (ready && !offers_allowed) || detector.quiet_may_end(&rules, running) {
             read = false;
+            let before = complete;
             processes = match watch.holding() {
                 Ok(holding) => {
                     stale = holding.stale;
                     whole = holding.whole;
                     complete = complete_observation(whole, stale) || watch.settled();
+                    // Nothing else may tell that Windows answers again.
+                    recovered = complete && !before;
                     holding.names
                 }
                 Err(e) => return refused(&e, generation),
@@ -751,6 +758,12 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 return;
             };
             crate::island::prompt(app, None);
+        }
+        if allowed
+            && !offers_allowed
+            && let Some(pending) = &mut pending_automatic
+        {
+            pending.changed();
         }
         offers_allowed = allowed;
         let action = detector.step_with_offers(&rules, now, &apps, running, automatic, allowed);
@@ -795,17 +808,15 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             None => {}
         }
         WAITING.store(detector.waiting_for_quiet(), Ordering::Relaxed);
-        let episodes = if complete {
+        let episodes = complete.then(|| {
             apps.iter()
                 .filter_map(|app| {
                     detector
                         .episode_start(app)
                         .map(|start| (app.to_string(), start))
                 })
-                .collect()
-        } else {
-            Vec::new()
-        };
+                .collect::<Vec<_>>()
+        });
         publish(
             generation,
             &apps,
@@ -835,25 +846,22 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 next,
             }) => {
                 let left = on_clock(started, left);
-                let retried = retried_continuation.as_deref() == Some(note.as_str());
                 let next = next.map(|meeting| {
                     let episode = detector.episode_start(&meeting);
                     (meeting, episode)
                 });
-                let warned = warned_continuation.as_deref() == Some(note.as_str());
-                stop(
-                    app,
-                    StopRequest {
-                        note,
-                        left,
-                        inferred,
-                        next,
-                        rules: rules.clone(),
-                        generation,
-                        retried,
-                        warned,
-                    },
-                );
+                let request = StopRequest {
+                    note,
+                    left,
+                    inferred,
+                    next,
+                    rules: rules.clone(),
+                    generation,
+                    retried: false,
+                    warned: false,
+                };
+                continuation = (request.next.is_some()).then(|| Continuation::new(request.clone()));
+                stop(app, request);
             }
             None => {
                 if let Some(pending) = &mut pending_automatic
@@ -863,9 +871,19 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                 }
             }
         }
+        // R5: a recording that ended, or that the user paused, needs no continuation any more.
+        continuation.take_if(|c| !detector.is_stopping(&c.request.note));
+        if let Some(continuation) = &mut continuation {
+            if recovered {
+                continuation.changed();
+            }
+            if let Some(request) = continuation.take_due() {
+                stop(app, request);
+            }
+        }
         // Recording R45: also when an episode holding the microphone becomes a call.
         // R1: names of an earlier read, as Windows did not answer for their device, are read again soon.
-        let again = (stale || !whole).then(|| now + rules.sustain_ms);
+        let again = (stale || !complete).then(|| now + rules.sustain_ms);
         let moment = [
             detector.next_with_offers(&rules, allowed),
             detector.call_next(&rules),
@@ -889,9 +907,9 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             if matches!(
                 &wake,
                 Ok(Wake::Sessions | Wake::SetupChanged | Wake::Changed | Wake::RecorderChanged)
-            ) && let Some(note) = deferred_continuation.take()
+            ) && let Some(continuation) = &mut continuation
             {
-                detector.sounding(&note);
+                continuation.changed();
                 read = true;
             }
             match wake {
@@ -927,20 +945,19 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
                     {
                         AUTOMATIC_ADMISSION.lock().unwrap().consume(&pending.offer);
                     }
-                    retried_continuation = None;
-                    deferred_continuation = None;
-                    warned_continuation = None;
+                    continuation = None;
                     detector.own(&app, &note);
                 }
                 Ok(Wake::RetryContinuation(note)) => {
-                    retried_continuation = Some(note.clone());
-                    detector.sounding(&note);
-                    read = true;
+                    if let Some(continuation) = &mut continuation {
+                        continuation.retry(&note);
+                        read = true;
+                    }
                 }
                 Ok(Wake::DeferContinuation(note)) => {
-                    retried_continuation = Some(note.clone());
-                    warned_continuation = Some(note.clone());
-                    deferred_continuation = Some(note);
+                    if let Some(continuation) = &mut continuation {
+                        continuation.defer(&note);
+                    }
                 }
                 Ok(Wake::Refused(note)) => detector.refused(&note),
                 Ok(Wake::Sounding(note)) => detector.sounding(&note),
@@ -996,11 +1013,7 @@ fn forget(generation: u64) {
             .unwrap_or_else(PoisonError::into_inner)
             .1
             .clear();
-        EPISODES
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .1
-            .clear();
+        EPISODES.lock().unwrap_or_else(PoisonError::into_inner).1 = None;
         WAITING.store(false, Ordering::Relaxed);
         EPISODE.lock().unwrap_or_else(PoisonError::into_inner).1 = false;
     }
@@ -1026,6 +1039,7 @@ impl Drop for Ended {
 /// while it is that note's and not paused, or for an `inferred` stop never paused, and only while runner `generation`
 /// is the running one, checked as it stops (R6). With `next`, the call that began during it and goes on, a new note
 /// records that call at once, as the prompt's Record does (R5's continuation).
+#[derive(Clone)]
 struct StopRequest {
     note: String,
     left: Instant,
@@ -1035,6 +1049,57 @@ struct StopRequest {
     generation: u64,
     retried: bool,
     warned: bool,
+}
+
+/// R5: a stop with a next call, kept until its recording ended: each new decision is of the same call to come and the
+/// same episode of it, never of another app that holds the microphone by then, and it only ever ends the note whole.
+struct Continuation {
+    request: StopRequest,
+    /// A worker decides it now.
+    working: bool,
+    /// Something changed since that worker, or the last one, read the sessions.
+    due: bool,
+}
+
+impl Continuation {
+    fn new(request: StopRequest) -> Continuation {
+        Continuation {
+            request,
+            working: true,
+            due: false,
+        }
+    }
+
+    fn changed(&mut self) {
+        self.due = true;
+    }
+
+    /// The worker found what holds the microphone uncertain, for the first time, and has waited.
+    fn retry(&mut self, note: &str) {
+        if self.request.note == note {
+            self.request.retried = true;
+            self.working = false;
+            self.due = true;
+        }
+    }
+
+    /// The worker found it uncertain again, and the user knows.
+    fn defer(&mut self, note: &str) {
+        if self.request.note == note {
+            self.request.retried = true;
+            self.request.warned = true;
+            self.working = false;
+        }
+    }
+
+    fn take_due(&mut self) -> Option<StopRequest> {
+        if self.working || !self.due {
+            return None;
+        }
+        self.working = true;
+        self.due = false;
+        Some(self.request.clone())
+    }
 }
 
 fn stop(app: &AppHandle, request: StopRequest) {
@@ -1066,11 +1131,13 @@ fn stop(app: &AppHandle, request: StopRequest) {
             } && capture_ready(&handle);
             let decision = {
                 let known = HOLDING.lock().unwrap();
+                let same =
+                    episode.map_or(Some(false), |start| same_episode(generation, &next, start));
                 continuation_decision(
                     &next,
-                    fresh.as_deref(),
+                    fresh.as_deref().filter(|_| same.is_some()),
                     &known.1,
-                    episode.is_some_and(|start| same_episode(generation, &next, start)),
+                    same == Some(true),
                     authorized,
                 )
             };
@@ -1530,8 +1597,10 @@ mod tests {
 #[cfg(test)]
 mod continuation_gate_tests {
     use super::{
-        ContinuationDecision, ContinuationRetry, continuation_decision, continuation_retry,
+        Continuation, ContinuationDecision, ContinuationRetry, StopRequest, continuation_decision,
+        continuation_retry, episode_in, rules,
     };
+    use delia_core::clock::Instant;
 
     #[test]
     fn new_note_requires_same_episode_current_call_and_unattended_consent_and_readiness() {
@@ -1592,6 +1661,50 @@ mod continuation_gate_tests {
             continuation_retry(true, true),
             ContinuationRetry::Defer { notify: false }
         );
+    }
+
+    // spec: detection R5
+    #[test]
+    fn an_uncertain_continuation_is_decided_again_for_the_same_next_call_and_loses_no_change() {
+        let mut continuation = Continuation::new(StopRequest {
+            note: "n1".into(),
+            left: Instant::now(),
+            inferred: false,
+            next: Some(("Teams".into(), Some(7))),
+            rules: rules(),
+            generation: 1,
+            retried: false,
+            warned: false,
+        });
+        assert!(continuation.take_due().is_none(), "its first worker runs");
+        continuation.retry("another note");
+        assert!(continuation.take_due().is_none());
+        continuation.retry("n1");
+        let again = continuation.take_due().unwrap();
+        assert_eq!(again.next, Some(("Teams".to_string(), Some(7))));
+        assert!(again.retried && !again.warned);
+        assert!(continuation.take_due().is_none(), "one worker at a time");
+        // The microphone was let go of after that worker read it and before it said that it could not tell.
+        continuation.changed();
+        assert!(continuation.take_due().is_none());
+        continuation.defer("n1");
+        let last = continuation.take_due().unwrap();
+        assert!(last.retried && last.warned);
+        assert_eq!(last.next, Some(("Teams".to_string(), Some(7))));
+        continuation.defer("n1");
+        assert!(continuation.take_due().is_none(), "then only at a change");
+        continuation.changed();
+        assert!(continuation.take_due().is_some());
+    }
+
+    // spec: detection R4 R5
+    #[test]
+    fn an_incomplete_read_neither_confirms_an_episode_nor_ends_it() {
+        assert_eq!(episode_in(None, "Teams", 7), None);
+        let seen = [("Teams".to_string(), 7)];
+        assert_eq!(episode_in(Some(&seen), "Teams", 7), Some(true));
+        assert_eq!(episode_in(Some(&seen), "Teams", 8), Some(false));
+        assert_eq!(episode_in(Some(&[]), "Teams", 7), Some(false));
     }
 }
 

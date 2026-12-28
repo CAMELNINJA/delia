@@ -421,6 +421,11 @@ impl Detector {
         });
     }
 
+    /// R5: whether the stop of `note` is still under way at the last step.
+    pub fn is_stopping(&self, note: &str) -> bool {
+        self.stopping.as_ref().is_some_and(|s| s.note == note)
+    }
+
     /// R5: the stop of `note` was refused, as by a Pause that came first: it is no longer under way, also when a Resume
     /// came before the next step could see the Pause.
     pub fn refused(&mut self, note: &str) {
