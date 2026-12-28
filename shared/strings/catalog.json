@@ -3973,8 +3973,8 @@
     },
     "setup.capture-blocked": {
       "en": "Delia does not offer to record calls: the storage check or both sound checks did not pass. Run them again in Settings, under Setup.",
-      "ru": "Delia не предлагает записывать звонки: не пройдена проверка хранилища или обе проверки звука. Запустите их снова в настройках, в разделе «Подготовка».",
-      "es": "Delia no ofrece grabar llamadas: no se superó la comprobación de almacenamiento o ninguna de las de sonido. Repítelas en Ajustes, en Configuración.",
+      "ru": "Delia не предлагает записывать звонки: не пройдена проверка хранилища или обе проверки звука. Запустите их снова в настройках, в разделе «Настройка».",
+      "es": "Delia no ofrece grabar llamadas: no se superó la comprobación de almacenamiento o ninguna de las de sonido. Repítelas en Configuración, en «Preparación».",
       "platforms": [
         "windows"
       ]

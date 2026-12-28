@@ -941,12 +941,16 @@ pub fn setup_view(app: AppHandle) -> Vec<StepView> {
 
 /// R13: whether calls may be offered and recorded automatically now, for the page's line about it.
 #[tauri::command(async)]
-pub fn setup_capture(app: AppHandle) -> CaptureChecks {
+pub fn setup_capture(app: AppHandle) -> &'static str {
     let call_sound = {
         let notes = app.state::<crate::notes::NotesState>();
         notes.settings.lock().unwrap().record_call_sound
     };
-    app.state::<Setup>().capture_checks(call_sound)
+    match app.state::<Setup>().capture_checks(call_sound) {
+        CaptureChecks::Ready => "ready",
+        CaptureChecks::Waiting => "waiting",
+        CaptureChecks::Blocked => "blocked",
+    }
 }
 
 #[tauri::command(async)]

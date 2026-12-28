@@ -44,8 +44,7 @@ pub fn capture_checks_ready(states: &[(String, StepState)], call_sound: bool) ->
 }
 
 /// What the checks of `capture_checks_ready` say: passed, one that can still pass to come, or none left to wait for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaptureChecks {
     Ready,
     Waiting,

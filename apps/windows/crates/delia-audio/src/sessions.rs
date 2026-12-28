@@ -124,9 +124,11 @@ impl Answered {
             .filter(|&id| !id.is_empty() && read.iter().all(|read| read.id != *id))
             .cloned()
             .collect();
-        missing
+        // Each one's time runs from here, so all are asked.
+        let holding = missing
             .iter()
-            .fold(true, |all, id| self.settles(id, false, now, keep) && all)
+            .filter(|id| !self.settles(id, false, now, keep));
+        holding.count() == 0
     }
 }
 
