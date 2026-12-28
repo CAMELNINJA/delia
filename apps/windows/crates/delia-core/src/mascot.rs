@@ -718,7 +718,7 @@ fn quad_extremes(p0: Point, p1: Point, p2: Point) -> Vec<f64> {
         .into_iter()
         .filter_map(|(a, b, c)| {
             let denominator = a - 2.0 * b + c;
-            (denominator != 0.0).then(|| (a - b) / denominator)
+            (denominator != 0.0).then_some((a - b) / denominator)
         })
         .filter(|t| *t > 0.0 && *t < 1.0)
         .collect()

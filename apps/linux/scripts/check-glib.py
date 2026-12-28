@@ -35,19 +35,16 @@ def main():
     if Path(artifact["manifest_path"]).resolve() != expected or not artifact["package_id"].startswith("path+"):
         raise SystemExit("Cargo did not select the verified local GLib patch.")
     library = Path(next(name for name in artifact["filenames"] if name.endswith(".rlib")))
-    deps = library.parent if library.parent.name == "deps" else library.parent / "deps"
     binary = library.parent / "delia-variant-str-iter-tests"
     command = [
         "rustc", "--edition=2024", "--test", "-O", "--target", host,
         str(root / "apps/linux/tests/variant_str_iter.rs"),
-        "--extern", "glib=" + str(library), "-L", "dependency=" + str(deps), "-o", str(binary),
+        "--extern", "glib=" + str(library), "-o", str(binary),
     ]
-    # With an explicit target Cargo puts proc-macro libraries in the host release/deps folder.
-    # rustc needs both locations to load GLib's re-exported macros.
-    target_dir = Path(env["CARGO_TARGET_DIR"])
-    if not target_dir.is_absolute():
-        target_dir = workspace / target_dir
-    command.extend(["-L", "dependency=" + str(target_dir / "release/deps")])
+    # Cargo gives each package its own output folder, and the proc-macro ones are the host's: rustc needs them all
+    # to load GLib's dependencies and re-exported macros.
+    for folder in sorted({str(Path(name).parent) for row in rows if row.get("reason") == "compiler-artifact" for name in row["filenames"]}):
+        command.extend(["-L", "dependency=" + folder])
     # Preserve nonstandard system-library search paths emitted by the native build scripts.
     for path in sorted({path for row in rows if row.get("reason") == "build-script-executed" for path in row.get("linked_paths", [])}):
         command.extend(["-L", path])

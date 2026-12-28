@@ -5660,8 +5660,9 @@ mod tests {
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(
             || {
                 let exe = std::env::current_exe().unwrap();
-                // target/<profile>/deps/<test>.exe
-                exe.ancestors().nth(3).unwrap().to_path_buf()
+                // Cargo marks the folder; how deep a test lies in it changes with Cargo's version.
+                let marked = |folder: &&Path| folder.join("CACHEDIR.TAG").is_file();
+                exe.ancestors().find(marked).unwrap().to_path_buf()
             },
             PathBuf::from,
         )

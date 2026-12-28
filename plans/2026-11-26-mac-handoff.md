@@ -81,6 +81,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| #322 | Windows and Linux build with Rust 1.101.0 (`apps/windows/rust-toolchain.toml`); no behaviour, string, setting or fixture changed. | Nothing. A Linux session installs that toolchain. |
 | #316 | The README links the website and the Windows download. `AGENTS.md` allows the website's address as a link for readers, nowhere else. No app file, string, setting or fixture changed. | Nothing. A Mac download is linked the same way. |
 | #315 | The website offers the Windows download (`OFFER_DOWNLOAD`), and the README and the docs say Windows 0.4.0 is out. No app file, string, setting or fixture changed. | Nothing. When a Mac build is given out, change its row in `README.md` and in `site/public/index.html`. |
 | #314 | `publicKey` in `shared/config/updates.json`: from 0.4.0 on, Windows builds update themselves. | Nothing: the Mac does not read it. |
