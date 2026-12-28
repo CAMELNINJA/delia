@@ -19,9 +19,12 @@ test("what a version changed is offered until it is seen, and never to a first i
     getItem: (key: string) => kept.get(key) ?? null,
     setItem: (key: string, value: string) => void kept.set(key, value),
   } as Storage;
-  assert.equal(changesUnseen("0.7.0", false, storage), false);
   assert.equal(changesUnseen("0.7.0", true, storage), true);
   changesSeen("0.7.0", storage);
   assert.equal(changesUnseen("0.7.0", true, storage), false);
   assert.equal(changesUnseen("0.8.0", true, storage), true);
+  kept.clear();
+  assert.equal(changesUnseen("0.7.0", false, storage), false);
+  // The next launch of the same version, set up by now, offers nothing either.
+  assert.equal(changesUnseen("0.7.0", true, storage), false);
 });

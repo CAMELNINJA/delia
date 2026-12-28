@@ -15,10 +15,13 @@ export const CHANGES: Changes[] = [
 
 const KEY = "deliaChangesSeen";
 
-/** Whether the sidebar offers what `version` changed: it was not seen, and Delia was set up before this launch, so a
- * first install, to which nothing changed, is offered none. */
+/** Whether the sidebar offers what `version` changed: it was not seen. To an install not set up before this launch
+ * nothing changed, so its version counts as seen. */
 export function changesUnseen(version: string, setUpBefore: boolean, storage: Storage = localStorage): boolean {
-  return setUpBefore && storage.getItem(KEY) !== version;
+  if (!setUpBefore) {
+    changesSeen(version, storage);
+  }
+  return storage.getItem(KEY) !== version;
 }
 
 export function changesSeen(version: string, storage: Storage = localStorage): void {
