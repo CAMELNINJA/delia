@@ -113,9 +113,11 @@ pub(crate) fn prompt_ms() -> u32 {
 /// The listed apps holding the microphone at a runner's last read, in the file's order, with that runner's
 /// generation: only the running one's count.
 static HOLDING: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
+/// Apps, each with the start of its episode on the detector's clock.
+type EpisodeStarts = Vec<(String, u64)>;
 // Held under the same generation fence as HOLDING: active, sustained observed episode starts; `None` after an
 // incomplete read, which neither confirms an episode nor ends it.
-static EPISODES: Mutex<(u64, Option<Vec<(String, u64)>>)> = Mutex::new((0, None));
+static EPISODES: Mutex<(u64, Option<EpisodeStarts>)> = Mutex::new((0, None));
 
 /// Recording R45: whether an episode of a listed app was open at a runner's last step, with that runner's generation.
 static EPISODE: Mutex<(u64, bool)> = Mutex::new((0, false));
@@ -127,7 +129,7 @@ fn publish(
     generation: u64,
     apps: &[&str],
     open: bool,
-    episodes: impl Into<Option<Vec<(String, u64)>>>,
+    episodes: impl Into<Option<EpisodeStarts>>,
     change: AdmissionChange,
 ) {
     if let Some(_fence) = current(generation) {
@@ -704,7 +706,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
     let started = Instant::now();
     let mut detector = Detector::default();
     let mut processes = Vec::new();
-    let (mut read, mut stale, mut whole, mut complete) = (true, false, false, false);
+    let (mut read, mut stale, mut complete) = (true, false, false);
     let mut offers_allowed = false;
     let mut pending_automatic: Option<PendingAutomatic> = None;
     let mut continuation: Option<Continuation> = None;
@@ -733,8 +735,7 @@ fn run(app: &AppHandle, receiver: &Receiver<Wake>, sender: Sender<Wake>, generat
             processes = match watch.holding() {
                 Ok(holding) => {
                     stale = holding.stale;
-                    whole = holding.whole;
-                    complete = complete_observation(whole, stale) || watch.settled();
+                    complete = complete_observation(holding.whole, stale) || watch.settled();
                     // Nothing else may tell that Windows answers again.
                     recovered = complete && !before;
                     holding.names
