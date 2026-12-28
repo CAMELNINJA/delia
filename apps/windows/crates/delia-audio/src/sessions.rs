@@ -9,7 +9,7 @@
 use delia_core::detection::same_name;
 use delia_core::log::log;
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -87,6 +87,33 @@ impl LastRead {
         }
         holding
     }
+
+    /// Whether the last `take`, at `now`, added names of an earlier read.
+    fn keeps(&self, now: Instant, keep: Duration) -> bool {
+        self.0.values().any(|(names, failing)| {
+            !names.is_empty() && failing.is_some_and(|since| now.duration_since(since) < keep)
+        })
+    }
+}
+
+/// R3: the devices Windows answered whole for since Delia started, each with since when it no longer does; shared by
+/// every watch, as a new one has read nothing yet.
+static ANSWERED: Mutex<Answered> = Mutex::new(Answered(BTreeMap::new()));
+
+struct Answered(BTreeMap<String, Option<Instant>>);
+
+impl Answered {
+    /// Whether the read of device `id` at `now`, `whole` or not, holds back no offer: one Windows never answered for,
+    /// or no longer for `keep`, says nothing about the others, so a broken device never turns detection off.
+    fn settles(&mut self, id: &str, whole: bool, now: Instant, keep: Duration) -> bool {
+        if whole {
+            self.0.insert(id.to_string(), None);
+            return true;
+        }
+        self.0.get_mut(id).is_none_or(|failing| {
+            now.saturating_duration_since(*failing.get_or_insert(now)) >= keep
+        })
+    }
 }
 
 /// Registered for the capture devices' and sessions' notifications from `start` until it drops.
@@ -101,6 +128,7 @@ pub struct SessionWatch {
     /// The capture sessions Windows reported made, kept until they expire.
     made: Arc<Mutex<Vec<IAudioSessionControl>>>,
     last: LastRead,
+    settled: bool,
     /// Last, so it drops after everything that lives in the apartment.
     _mta: Mta,
 }
@@ -132,6 +160,7 @@ impl SessionWatch {
                 sessions: Vec::new(),
                 made: Arc::default(),
                 last: LastRead::default(),
+                settled: false,
                 _mta: mta,
             })
         }
@@ -280,13 +309,29 @@ impl SessionWatch {
             }
         }
         let keep = Duration::from_secs(crate::config().sessions_unread_seconds);
-        let mut holding = self.last.take(reads, Instant::now(), keep);
+        let now = Instant::now();
+        {
+            let mut answered = ANSWERED.lock().unwrap();
+            // Every device's read is noted. The empty id is what was asked of no known device.
+            self.settled = answered.settles("", complete, now, keep);
+            for read in &reads {
+                self.settled &= answered.settles(&read.id, read.whole, now, keep);
+            }
+        }
+        let mut holding = self.last.take(reads, now, keep);
+        self.settled &= !self.last.keeps(now, keep);
         holding.names.extend(made_names);
         holding.stale |= made_untold;
         holding.whole &= complete && !made_untold;
         let mut seen = HashSet::new();
         holding.names.retain(|name| seen.insert(name.clone()));
         Ok(holding)
+    }
+
+    /// R3: whether the last `holding` may bring an offer though a device did not answer whole: its names were all read
+    /// then, and only devices Windows has not answered for lately are missing.
+    pub fn settled(&self) -> bool {
+        self.settled
     }
 
     /// Unregisters every session's and manager's client.
@@ -512,9 +557,10 @@ impl IAudioSessionEvents_Impl for States_Impl {
 #[cfg(test)]
 mod tests {
     use super::{
-        DeviceRead, Devices, Holding, LastRead, Made, SessionWatch, States, Waker, host,
+        Answered, DeviceRead, Devices, Holding, LastRead, Made, SessionWatch, States, Waker, host,
         parents_now, process_name, started,
     };
+    use std::collections::BTreeMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
@@ -656,6 +702,40 @@ mod tests {
             last.take(vec![read("usb", &[], false)], at(9_404), keep),
             holding(&[], false, false)
         );
+    }
+
+    // spec: detection R3
+    #[test]
+    fn a_device_windows_never_answers_for_holds_back_no_offer() {
+        let (start, keep) = (Instant::now(), Duration::from_secs(300));
+        let at = |s| start + Duration::from_secs(s);
+        let mut answered = Answered(BTreeMap::new());
+        assert!(answered.settles("usb", true, at(0), keep));
+        for s in [0, 5, 9_000] {
+            assert!(answered.settles("broken", false, at(s), keep));
+        }
+        // One that answered may be where the call is, for a while.
+        assert!(!answered.settles("usb", false, at(9_000), keep));
+        assert!(!answered.settles("usb", false, at(9_299), keep));
+        assert!(answered.settles("usb", false, at(9_300), keep));
+        assert!(answered.settles("usb", true, at(9_301), keep));
+        assert!(!answered.settles("usb", false, at(9_302), keep));
+
+        // Nor do names of an earlier read bring one.
+        let read = |names: &[&str], whole| DeviceRead {
+            id: "usb".into(),
+            names: names.iter().map(|name| name.to_string()).collect(),
+            whole,
+        };
+        let mut last = LastRead::default();
+        last.take(vec![read(&["zoom"], false)], at(0), keep);
+        assert!(!last.keeps(at(0), keep), "read now");
+        last.take(vec![read(&["zoom"], true)], at(1), keep);
+        assert!(!last.keeps(at(1), keep));
+        last.take(vec![read(&[], false)], at(2), keep);
+        assert!(last.keeps(at(2), keep));
+        last.take(vec![read(&[], false)], at(302), keep);
+        assert!(!last.keeps(at(302), keep));
     }
 
     // spec: detection R1 R7
