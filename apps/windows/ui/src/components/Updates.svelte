@@ -1,13 +1,19 @@
 <script lang="ts">
   // Settings' first lines: the version (docs/specs/setup.md R25) and, in a build that updates itself, where its update
-  // is, Check for updates, Restart to update and the switch (docs/specs/updates.md R1, R4, R5).
+  // is, Check for updates, Restart to update and the switch (docs/specs/updates.md R1, R4, R5); then what the versions
+  // changed (R6), open the first time a version's are there.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
+  import { CHANGES, changesSeen, changesUnseen } from "../lib/changes.ts";
   import { pillSwitch } from "../lib/pill.ts";
+  import { COMPLETE_AT_LAUNCH } from "../lib/setup.ts";
   import { checking, phaseText, type UpdateView } from "../lib/update.ts";
   import { S } from "../lib/strings.ts";
   import { version } from "../lib/version.ts";
+
+  const unseen = changesUnseen(version, COMPLETE_AT_LAUNCH);
+  changesSeen(version);
 
   let view = $state<UpdateView | null>(null);
   let auto = $state<boolean | null>(null);
@@ -65,6 +71,17 @@
     {/if}
   </div>
 {/if}
+<details class="news" open={unseen}>
+  <summary>{S.updateNews()}</summary>
+  {#each CHANGES as changes (changes.version)}
+    <p class="when">{S.appName()} {changes.version}</p>
+    <ul>
+      {#each changes.lines as line (line)}
+        <li>{line()}</li>
+      {/each}
+    </ul>
+  {/each}
+</details>
 
 <style>
   .version {
@@ -81,6 +98,21 @@
   /* Kept in the accessibility tree while empty, so what it says next is announced. */
   .updates p:empty {
     margin: 0;
+  }
+  .news {
+    margin: -8px 0 16px;
+  }
+  .news summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+  .news .when {
+    margin: 12px 0 4px;
+    font-weight: 600;
+  }
+  .news ul {
+    margin: 0;
+    padding-left: 20px;
   }
   .row {
     display: flex;

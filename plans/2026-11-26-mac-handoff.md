@@ -81,6 +81,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| #329 | Updates R6 (Windows, Linux): What's new in Settings, offered at the sidebar's foot after an update; strings `changes.*`, `update.news` and `update.news-in`, Windows only. | Show the same, with the Mac's own versions and lines. |
 | #328 | `LICENSE-ASSETS.md`: Delia's name, character, icons and pictures are not under the code's MIT license; `NOTICE.md`, which the Mac app ships, names it. | Ship `LICENSE-ASSETS.md` beside `NOTICE.md` in the app's resources. |
 | #327 | Nothing shared: the Windows installer says that recordings, notes and settings stay, and its uninstaller's box names what it deletes ([Build](../docs/operations/build.md#the-installer)). | Nothing. |
 | #326 | MCP R1 (Windows, Linux): Claude's row has Connect, which opens `claude://code/new?q=` with a request ready to send, and Copy gives that request; `kind` `prompt` in `shared/config/mcp.json`. Home no longer shows the Connect AI assistants card; the sidebar's button stays. | The same for Claude's row, with a request that names `~/Library/Application Support/Claude/claude_desktop_config.json`, in place of the four steps, and Home without its own button if it has one. `mcp.claude-step-1` to `-4` are now the Mac's alone; remove them with the steps. |

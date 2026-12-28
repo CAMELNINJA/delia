@@ -1056,6 +1056,69 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn changes_whats_new() -> String {
+        let en = "After an update Delia tells you what changed. You can read it again in Settings, under What's new.";
+        let ru = "После обновления Delia рассказывает, что изменилось. Прочитать ещё раз можно в Настройках, в разделе «Что нового».";
+        let es = "Después de una actualización, Delia te cuenta qué ha cambiado. Puedes volver a leerlo en Configuración, en Novedades.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_claude_request() -> String {
+        let en = "Connect Claude by sending it a ready request. There is no file to edit by hand.";
+        let ru = "Claude подключается готовым запросом, который вы отправляете ему в чат. Править файл вручную не нужно.";
+        let es = "Conecta Claude enviándole una petición ya escrita. No hay que editar ningún archivo a mano.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_sidebar_fits() -> String {
+        let en = "Every page name fits on one line in the sidebar, and Home is less crowded.";
+        let ru = "Названия страниц в боковой панели помещаются в одну строку, а на Главной стало свободнее.";
+        let es = "Los nombres de las páginas caben en una línea en la barra lateral, e Inicio está más despejado.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_installer_notes_stay() -> String {
+        let en = "The Windows installer says that your recordings, notes and settings stay.";
+        let ru = "Установщик для Windows говорит, что записи, заметки и настройки останутся.";
+        let es = "El instalador de Windows avisa de que tus grabaciones, notas y ajustes se conservan.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_assistants_page() -> String {
+        let en = "Connect AI assistants is a page of its own, for Claude Code, Codex, Claude, Cursor and VS Code.";
+        let ru = "Для подключения ИИ-помощников есть отдельная страница: Claude Code, Codex, Claude, Cursor и VS Code.";
+        let es = "Conectar asistentes de IA tiene su propia página, para Claude Code, Codex, Claude, Cursor y VS Code.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_toolbar_hidden() -> String {
+        let en = "The floating toolbar can stay hidden and appear only to offer a call.";
+        let ru = "Плавающую панель можно скрыть, чтобы она появлялась только с предложением записать звонок.";
+        let es = "La barra flotante puede quedarse oculta y aparecer solo para ofrecer una llamada.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_next_call_offered() -> String {
+        let en = "When a call in a browser follows another, Delia offers to record it and never starts by itself.";
+        let ru = "Если в браузере один звонок следует за другим, Delia предлагает записать его и не начинает сама.";
+        let es = "Si una llamada en el navegador sigue a otra, Delia ofrece grabarla y nunca empieza sola.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_news() -> String {
+        let en = "What's new";
+        let ru = "Что нового";
+        let es = "Novedades";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn update_news_in(a0: &str) -> String {
+        let en = "What's new in {0}";
+        let ru = "Что нового в {0}";
+        let es = "Novedades de la {0}";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn update_recording() -> String {
         let en = "Stop the recording first, then restart to update.";
         let ru = "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её.";

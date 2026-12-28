@@ -887,6 +887,60 @@ export const S = {
     const es = "Delia no pudo obtener la actualización. Lo intentará de nuevo más tarde.";
     return pick(en, ru, es);
   },
+  changesWhatsNew(): string {
+    const en = "After an update Delia tells you what changed. You can read it again in Settings, under What's new.";
+    const ru = "После обновления Delia рассказывает, что изменилось. Прочитать ещё раз можно в Настройках, в разделе «Что нового».";
+    const es = "Después de una actualización, Delia te cuenta qué ha cambiado. Puedes volver a leerlo en Configuración, en Novedades.";
+    return pick(en, ru, es);
+  },
+  changesClaudeRequest(): string {
+    const en = "Connect Claude by sending it a ready request. There is no file to edit by hand.";
+    const ru = "Claude подключается готовым запросом, который вы отправляете ему в чат. Править файл вручную не нужно.";
+    const es = "Conecta Claude enviándole una petición ya escrita. No hay que editar ningún archivo a mano.";
+    return pick(en, ru, es);
+  },
+  changesSidebarFits(): string {
+    const en = "Every page name fits on one line in the sidebar, and Home is less crowded.";
+    const ru = "Названия страниц в боковой панели помещаются в одну строку, а на Главной стало свободнее.";
+    const es = "Los nombres de las páginas caben en una línea en la barra lateral, e Inicio está más despejado.";
+    return pick(en, ru, es);
+  },
+  changesInstallerNotesStay(): string {
+    const en = "The Windows installer says that your recordings, notes and settings stay.";
+    const ru = "Установщик для Windows говорит, что записи, заметки и настройки останутся.";
+    const es = "El instalador de Windows avisa de que tus grabaciones, notas y ajustes se conservan.";
+    return pick(en, ru, es);
+  },
+  changesAssistantsPage(): string {
+    const en = "Connect AI assistants is a page of its own, for Claude Code, Codex, Claude, Cursor and VS Code.";
+    const ru = "Для подключения ИИ-помощников есть отдельная страница: Claude Code, Codex, Claude, Cursor и VS Code.";
+    const es = "Conectar asistentes de IA tiene su propia página, para Claude Code, Codex, Claude, Cursor y VS Code.";
+    return pick(en, ru, es);
+  },
+  changesToolbarHidden(): string {
+    const en = "The floating toolbar can stay hidden and appear only to offer a call.";
+    const ru = "Плавающую панель можно скрыть, чтобы она появлялась только с предложением записать звонок.";
+    const es = "La barra flotante puede quedarse oculta y aparecer solo para ofrecer una llamada.";
+    return pick(en, ru, es);
+  },
+  changesNextCallOffered(): string {
+    const en = "When a call in a browser follows another, Delia offers to record it and never starts by itself.";
+    const ru = "Если в браузере один звонок следует за другим, Delia предлагает записать его и не начинает сама.";
+    const es = "Si una llamada en el navegador sigue a otra, Delia ofrece grabarla y nunca empieza sola.";
+    return pick(en, ru, es);
+  },
+  updateNews(): string {
+    const en = "What's new";
+    const ru = "Что нового";
+    const es = "Novedades";
+    return pick(en, ru, es);
+  },
+  updateNewsIn(a0: string): string {
+    const en = "What's new in {0}";
+    const ru = "Что нового в {0}";
+    const es = "Novedades de la {0}";
+    return fill(pick(en, ru, es), [a0]);
+  },
   updateRecording(): string {
     const en = "Stop the recording first, then restart to update.";
     const ru = "Сначала остановите запись, затем перезапустите Delia, чтобы обновить её.";

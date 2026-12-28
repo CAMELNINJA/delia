@@ -15,7 +15,9 @@
   import type { Loss } from "./lib/notes.ts";
   import { followPermissions } from "./lib/permissions.ts";
   import { S } from "./lib/strings.ts";
+  import { changesUnseen } from "./lib/changes.ts";
   import type { UpdateView } from "./lib/update.ts";
+  import { version } from "./lib/version.ts";
   import { WINDOW, windowCommand, windowKey } from "./lib/shortcuts.ts";
   import { followingShown, noteOf, pageOf, sidebar, withNote } from "./lib/view.ts";
   import type { Page } from "./lib/view.ts";
@@ -100,6 +102,14 @@
     updateError = null;
     invoke("update_install").catch((e: unknown) => (updateError = String(e)));
   }
+
+  // Updates R6: what this version changed, offered at the sidebar's foot until Settings has shown it.
+  let news = $state(changesUnseen(version, COMPLETE_AT_LAUNCH));
+  $effect(() => {
+    if (page === "settings") {
+      news = false;
+    }
+  });
 
   // Collections R5: the user's collections, for the sidebar and the Notes list, and the Notes list's collection filter
   // ("" for every note), which the sidebar's collections set; it goes when the window leaves Notes, as the other
@@ -468,6 +478,10 @@
     {#if updateError !== null}
       <p class="error" role="alert">{updateError}</p>
     {/if}
+  {/if}
+  <!-- Updates R6 -->
+  {#if news}
+    <button type="button" class="activity" onclick={() => (location.hash = "#settings")}>{S.updateNewsIn(version)}</button>
   {/if}
 </nav>
 
