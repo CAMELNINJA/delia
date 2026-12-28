@@ -1460,35 +1460,23 @@ export const S = {
     const es = "Pégalo en PowerShell o en el Símbolo del sistema y pulsa Enter.";
     return pick(en, ru, es);
   },
+  mcpPasteChat(a0: string): string {
+    const en = "Paste it into a new chat in the Code tab of {0} and send it.";
+    const ru = "Вставьте его в новый чат на вкладке Code в {0} и отправьте.";
+    const es = "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo.";
+    return fill(pick(en, ru, es), [a0]);
+  },
+  mcpSendIn(a0: string): string {
+    const en = "The request is ready in {0}. Send it there, then quit {0} and open it again when it says so.";
+    const ru = "Запрос готов в {0}. Отправьте его там, затем закройте {0} и откройте снова, когда он об этом скажет.";
+    const es = "La petición está lista en {0}. Envíala allí y, cuando te lo indique, cierra {0} y vuelve a abrirlo.";
+    return fill(pick(en, ru, es), [a0]);
+  },
   mcpPasteSettings(a0: string): string {
     const en = "Paste it into the settings of {0}.";
     const ru = "Вставьте его в настройки {0}.";
     const es = "Pégalo en la configuración de {0}.";
     return fill(pick(en, ru, es), [a0]);
-  },
-  mcpClaudeStep1(): string {
-    const en = "In Claude, open Settings, then Developer, then Edit Config.";
-    const ru = "В Claude откройте Settings, затем Developer, затем Edit Config.";
-    const es = "En Claude, abre Settings, luego Developer y luego Edit Config.";
-    return pick(en, ru, es);
-  },
-  mcpClaudeStep2(): string {
-    const en = "Paste the text into the file that opens.";
-    const ru = "Вставьте текст в открывшийся файл.";
-    const es = "Pega el texto en el archivo que se abre.";
-    return pick(en, ru, es);
-  },
-  mcpClaudeStep3(): string {
-    const en = "If the file already lists other apps, put the delia part beside them.";
-    const ru = "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.";
-    const es = "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.";
-    return pick(en, ru, es);
-  },
-  mcpClaudeStep4(): string {
-    const en = "Save the file, then quit Claude and open it again.";
-    const ru = "Сохраните файл, затем закройте Claude и откройте его снова.";
-    const es = "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.";
-    return pick(en, ru, es);
   },
   mcpNotFoundPc(a0: string): string {
     const en = "Delia could not find {0} on this PC.";

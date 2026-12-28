@@ -2388,6 +2388,22 @@
         "windows"
       ]
     },
+    "mcp.paste-chat": {
+      "en": "Paste it into a new chat in the Code tab of {0} and send it.",
+      "ru": "Вставьте его в новый чат на вкладке Code в {0} и отправьте.",
+      "es": "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "mcp.send-in": {
+      "en": "The request is ready in {0}. Send it there, then quit {0} and open it again when it says so.",
+      "ru": "Запрос готов в {0}. Отправьте его там, затем закройте {0} и откройте снова, когда он об этом скажет.",
+      "es": "La petición está lista en {0}. Envíala allí y, cuando te lo indique, cierra {0} y vuelve a abrirlo.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "mcp.paste-settings": {
       "en": "Paste it into the settings of {0}.",
       "ru": "Вставьте его в настройки {0}.",
@@ -2402,8 +2418,7 @@
       "ru": "В Claude откройте Settings, затем Developer, затем Edit Config.",
       "es": "En Claude, abre Settings, luego Developer y luego Edit Config.",
       "platforms": [
-        "mac",
-        "windows"
+        "mac"
       ]
     },
     "mcp.claude-step-2": {
@@ -2411,8 +2426,7 @@
       "ru": "Вставьте текст в открывшийся файл.",
       "es": "Pega el texto en el archivo que se abre.",
       "platforms": [
-        "mac",
-        "windows"
+        "mac"
       ]
     },
     "mcp.claude-step-3": {
@@ -2420,8 +2434,7 @@
       "ru": "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.",
       "es": "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.",
       "platforms": [
-        "mac",
-        "windows"
+        "mac"
       ]
     },
     "mcp.claude-step-4": {
@@ -2429,8 +2442,7 @@
       "ru": "Сохраните файл, затем закройте Claude и откройте его снова.",
       "es": "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.",
       "platforms": [
-        "mac",
-        "windows"
+        "mac"
       ]
     },
     "mcp.move-first": {

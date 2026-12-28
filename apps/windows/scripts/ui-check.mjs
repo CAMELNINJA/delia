@@ -107,7 +107,7 @@ function click(selector) {
 await send("Runtime.enable");
 if (assistants) {
   const nav = '[data-page="assistants"]';
-  const homeLink = 'main a[href="#assistants"]';
+  const settingsLink = 'main a[href="#assistants"]';
   const ready = `location.hash === "#assistants"
     && document.querySelector('${nav}')?.getAttribute("aria-current") === "page"
     && document.querySelector("main h1") === document.activeElement
@@ -125,10 +125,8 @@ if (assistants) {
     await until('document.querySelectorAll("main .invitation .actions button").length === 2', "Home did not show the optional assistant invitation");
     await click('[data-page="setup"]');
     await until('location.hash === "#setup" && document.querySelectorAll("main .invitation .actions button").length === 2', "Setup did not show the optional assistant invitation");
-    await click(nav);
-  } else {
-    await click(homeLink);
   }
+  await click(nav);
   await until(ready, "The AI assistants route did not open its setup page");
   const initial = await send("Runtime.evaluate", {
     expression: 'document.querySelector("main input[role=switch]").checked',
@@ -141,7 +139,7 @@ if (assistants) {
   const preserved = `(${ready}) && document.querySelector("main input[role=switch]").checked === ${initial.result.result.value}`;
   await click('[data-page="settings"]');
   await until('location.hash === "#settings" && !document.querySelector("main .apps")', "Settings still has a second AI apps setup");
-  await click(homeLink);
+  await click(settingsLink);
   await until(preserved, "Settings' link did not preserve saved call access");
   await click('[data-page="home"]');
   await click(nav);
@@ -150,7 +148,7 @@ if (assistants) {
   await mkdir(dirname(shot), { recursive: true });
   await writeFile(shot, Buffer.from(screenshot.result.data, "base64"));
   socket.close();
-  const result = firstRun ? "initial draft, Home and Setup invitation shown; access off and unchanged" : "all three AI assistants routes shown, access unchanged";
+  const result = firstRun ? "initial draft, Home and Setup invitation shown; access off and unchanged" : "both AI assistants routes shown, access unchanged";
   console.log(`ui-check: ${result}, screenshot at ${shot}`);
   process.exit(0);
 }

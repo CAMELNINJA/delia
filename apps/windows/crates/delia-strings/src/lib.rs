@@ -1721,39 +1721,25 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn mcp_paste_chat(a0: &str) -> String {
+        let en = "Paste it into a new chat in the Code tab of {0} and send it.";
+        let ru = "Вставьте его в новый чат на вкладке Code в {0} и отправьте.";
+        let es = "Pégalo en un chat nuevo de la pestaña Code de {0} y envíalo.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
+    pub fn mcp_send_in(a0: &str) -> String {
+        let en = "The request is ready in {0}. Send it there, then quit {0} and open it again when it says so.";
+        let ru = "Запрос готов в {0}. Отправьте его там, затем закройте {0} и откройте снова, когда он об этом скажет.";
+        let es = "La petición está lista en {0}. Envíala allí y, cuando te lo indique, cierra {0} y vuelve a abrirlo.";
+        fill(pick(en, ru, es), &[a0])
+    }
+
     pub fn mcp_paste_settings(a0: &str) -> String {
         let en = "Paste it into the settings of {0}.";
         let ru = "Вставьте его в настройки {0}.";
         let es = "Pégalo en la configuración de {0}.";
         fill(pick(en, ru, es), &[a0])
-    }
-
-    pub fn mcp_claude_step_1() -> String {
-        let en = "In Claude, open Settings, then Developer, then Edit Config.";
-        let ru = "В Claude откройте Settings, затем Developer, затем Edit Config.";
-        let es = "En Claude, abre Settings, luego Developer y luego Edit Config.";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn mcp_claude_step_2() -> String {
-        let en = "Paste the text into the file that opens.";
-        let ru = "Вставьте текст в открывшийся файл.";
-        let es = "Pega el texto en el archivo que se abre.";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn mcp_claude_step_3() -> String {
-        let en = "If the file already lists other apps, put the delia part beside them.";
-        let ru = "Если в файле уже есть другие приложения, поставьте часть delia рядом с ними.";
-        let es = "Si el archivo ya tiene otras aplicaciones, pon la parte delia junto a ellas.";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn mcp_claude_step_4() -> String {
-        let en = "Save the file, then quit Claude and open it again.";
-        let ru = "Сохраните файл, затем закройте Claude и откройте его снова.";
-        let es = "Guarda el archivo, luego cierra Claude y vuelve a abrirlo.";
-        pick(en, ru, es).to_string()
     }
 
     pub fn mcp_not_found_pc(a0: &str) -> String {
