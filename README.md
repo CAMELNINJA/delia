@@ -166,4 +166,7 @@ The [project tour](docs/development/project-tour.md), [build guide](docs/operati
 implementation, contribution and verification. Future work and open checks are in
 [Plans](plans/README.md), not presented as shipped behavior.
 
-Licensed under the [MIT License](LICENSE).
+Delia's code is licensed under the [MIT License](LICENSE). Her name, character, icons,
+wordmarks and pictures are © Anatoly Lazarev, all rights reserved: see
+[LICENSE-ASSETS.md](LICENSE-ASSETS.md). If you ship your own app from this code, give it its
+own name and look.

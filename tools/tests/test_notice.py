@@ -56,7 +56,7 @@ class Notice(NoticeTree):
         data = (self.root / notice.NOTICE).read_bytes()
         text = data.decode("utf-8")
         self.assertTrue(data.endswith(b"\n") and not data.endswith(b"\n\n") and b"\r" not in data)
-        for part in ("MIT", "LICENSE", "Louis Raillé", "Anatoly Lazarev", "Nothing is ported yet.", "No library is listed yet.", "No model is listed yet."):
+        for part in ("MIT", "LICENSE", "LICENSE-ASSETS.md", "Louis Raillé", "Anatoly Lazarev", "Nothing is ported yet.", "No library is listed yet.", "No model is listed yet."):
             self.assertIn(part, text)
         self.assertLess(text.index("Louis Raillé"), text.index("Anatoly Lazarev"))
         self.assertEqual(notice.check(self.root), [])

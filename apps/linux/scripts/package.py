@@ -71,7 +71,7 @@ def stage(args):
                        '\nTerminal=false\nCategories=' + linux['packaging']['category'] + '\n', encoding='utf-8')
     copy(ROOT / 'shared/brand/icons/windows/delia-windows-256.png',
          prefix / 'share/icons/hicolor/256x256/apps' / (app_id + '.png'))
-    for name in ('LICENSE', 'NOTICE.md'):
+    for name in ('LICENSE', 'LICENSE-ASSETS.md', 'NOTICE.md'):
         copy(ROOT / name, prefix / 'share/licenses' / linux['executable'] / name)
     copy(ROOT / 'apps/windows/ui/src/assets/icons/LICENSE', prefix / 'share/licenses' / linux['executable'] / 'fluent-icons.txt')
     # Retain all dependency notices supplied by this repository, including Unicode's data license.
@@ -126,7 +126,7 @@ def arch_package(args):
         f'pkgname = {linux["executable"]}\npkgbase = {linux["executable"]}\npkgver = {meta["version"]}-1\n'
         f'pkgdesc = {description()}\nurl = https://github.com/{identity["repo"]}\n'
         f'builddate = {os.environ.get("SOURCE_DATE_EPOCH", "0")}\npackager = {identity["displayName"]} contributors\n'
-        f'size = {size}\narch = {args.arch}\nlicense = MIT\n' +
+        f'size = {size}\narch = {args.arch}\nlicense = MIT\nlicense = LicenseRef-Delia-Assets\n' +
         ''.join('depend = ' + item + '\n' for item in linux['packaging']['archDepends']))
     output = args.output / f'{linux["executable"]}-{meta["version"]}-1-{args.arch}.pkg.tar.zst'
     run('tar', '--zstd', '--sort=name', '--owner=0', '--group=0', '--numeric-owner',
@@ -148,7 +148,7 @@ def rpm(args):
 Version: {meta['version']}
 Release: 1
 Summary: {description()}
-License: MIT
+License: MIT AND LicenseRef-Delia-Assets
 URL: https://github.com/{identity['repo']}
 Source0: install.tar
 AutoReqProv: no

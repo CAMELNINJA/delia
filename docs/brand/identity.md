@@ -59,6 +59,10 @@ Both apps show the recording variant from Record to Stop and the solid one other
 
 ![The optical construction grid of the icon](previews/icon-construction.png)
 
+## Using the brand
+
+The name, the character, the icons and the wordmarks are not under the code's MIT license. [LICENSE-ASSETS.md](../../LICENSE-ASSETS.md) says what others may do with them; an app made from this code brings its own.
+
 ## Changing the brand
 
 The renders are made once with standard tools and committed; `tools/` does not render them. When the brand changes, redo every affected render by hand with exact shapes, colours, sizes and transparency, and update these docs in the same commit.
