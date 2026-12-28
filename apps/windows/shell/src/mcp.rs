@@ -81,9 +81,6 @@ struct Client {
     payload: Option<String>,
     #[serde(default)]
     encoding: Option<Encoding>,
-    /// A prompt app's request, with `{0}` the entry `copy` gives.
-    #[serde(default)]
-    prompt: Option<String>,
     copy: String,
 }
 
@@ -391,12 +388,13 @@ fn copy_text(client: &Client, helper: &Path) -> String {
     client.copy.replace("{0}", &path)
 }
 
-/// R1: what Copy gives: a prompt app's whole request, else `copy_text`.
+/// R1: what Copy gives: a prompt app's whole request, in the app's language and around the entry, else `copy_text`.
 fn setup_text(client: &Client, helper: &Path) -> String {
     let entry = copy_text(client, helper);
-    match &client.prompt {
-        Some(prompt) => prompt.replace("{0}", &entry),
-        None => entry,
+    if client.kind == Kind::Prompt {
+        s::mcp_request(&entry)
+    } else {
+        entry
     }
 }
 
@@ -706,6 +704,7 @@ mod tests {
         Kind, Row, Running, SETUP, base64, copy_text, expand, filled, find_program, found_first,
         link, percent, setup_text,
     };
+    use crate::strings::s;
     use serde::Deserialize;
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -841,7 +840,6 @@ mod tests {
                 Kind::Prompt => {
                     assert!(client.scheme.is_some() && client.encoding.is_some());
                     assert!(client.link.as_deref().is_some_and(|l| l.contains("{0}")));
-                    assert!(client.prompt.as_deref().is_some_and(|p| p.contains("{0}")));
                 }
                 Kind::Copy => assert!(client.scheme.is_some(), "{}", client.id),
             }
@@ -857,7 +855,7 @@ mod tests {
             assert_eq!(text.id, client.id);
             assert_eq!(copy_text(client, &fixture.helper), text.copy, "{}", text.id);
             assert_eq!(
-                setup_text(client, &fixture.helper),
+                s::each(|| setup_text(client, &fixture.helper))[0],
                 *text.text.as_ref().unwrap_or(&text.copy),
                 "{}",
                 text.id
@@ -874,9 +872,12 @@ mod tests {
                 "{}",
                 text.id
             );
-            assert_eq!(link(client, &fixture.helper), text.link, "{}", text.id);
-            // Windows opens no link longer than INTERNET_MAX_URL_LENGTH.
-            assert!(text.link.as_ref().is_none_or(|link| link.len() < 2083));
+            let links = s::each(|| link(client, &fixture.helper));
+            assert_eq!(links[0], text.link, "{}", text.id);
+            // Windows opens no link longer than INTERNET_MAX_URL_LENGTH, 2083; 120 of it for a longer user name.
+            for link in links.into_iter().flatten() {
+                assert!(link.len() < 2083 - 120, "{}: {}", text.id, link.len());
+            }
         }
     }
 
