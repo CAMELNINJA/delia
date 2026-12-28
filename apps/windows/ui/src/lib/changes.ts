@@ -15,15 +15,25 @@ export const CHANGES: Changes[] = [
 
 const KEY = "deliaChangesSeen";
 
-/** Whether the sidebar offers what `version` changed: it was not seen. To an install not set up before this launch
- * nothing changed, so its version counts as seen. */
-export function changesUnseen(version: string, setUpBefore: boolean, storage: Storage = localStorage): boolean {
-  if (!setUpBefore) {
-    changesSeen(version, storage);
+/** Whether the sidebar offers what `version` changed. Keep the setup-at-launch gate: when it is false and there is
+ * no marker, remember the version so completing Setup and relaunching is quiet. This gate is not proof of a fresh
+ * install; preserve any existing marker while Setup is incomplete. Unavailable window storage must not block launch. */
+export function changesUnseen(version: string, setUpBefore: boolean, storage?: Storage): boolean {
+  try {
+    const windowStorage = storage ?? globalThis.localStorage;
+    const seen = windowStorage.getItem(KEY);
+    if (!setUpBefore && seen === null) changesSeen(version, windowStorage);
+    return setUpBefore && seen !== version;
+  } catch {
+    return false;
   }
-  return storage.getItem(KEY) !== version;
 }
 
-export function changesSeen(version: string, storage: Storage = localStorage): void {
-  storage.setItem(KEY, version);
+/** Opening Settings records this version if window storage is available. */
+export function changesSeen(version: string, storage?: Storage): void {
+  try {
+    (storage ?? globalThis.localStorage).setItem(KEY, version);
+  } catch {
+    // A storage restriction must not prevent Settings from opening.
+  }
 }
