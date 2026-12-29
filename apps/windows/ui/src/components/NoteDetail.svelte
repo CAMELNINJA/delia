@@ -34,7 +34,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { onMount, tick } from "svelte";
-  import type { NoteFile, ProgressView, StatusView } from "../lib/note-file.ts";
+  import type { NoteFile, ProgressView } from "../lib/note-file.ts";
   import {
     atBottom,
     canExport,
@@ -45,7 +45,6 @@
     lossLength,
     lossLines,
     minutes,
-    pauseAction,
     runningProgress,
     shownWarnings,
     sourceLabel,
@@ -94,7 +93,6 @@
 
   let {
     detail,
-    status,
     progress,
     audioKept,
     audioLeft,
@@ -113,7 +111,6 @@
     shown = true,
   }: {
     detail: NoteFile | null;
-    status: StatusView;
     progress: ProgressView | null;
     audioKept: boolean;
     /** Recording R31: whether any of its audio files is left. */
@@ -241,7 +238,7 @@
         .querySelector(`ul.lines [data-line-id="${CSS.escape(line.id)}"]`)
         ?.scrollIntoView({ block: "center" }),
     );
-    if (playable) {
+    if (audible) {
       player.playFrom(line.startMs);
     }
   }
@@ -272,6 +269,14 @@
     player.listen((ms) => (heard = detail === null ? null : { note: detail.id, line: lineAt(detail.lines, ms) })),
   );
   const playable = $derived(detail !== null && detail.status === "ready" && audioKept);
+  // The shown note's player could not play it: its times and speakers no longer offer to.
+  let gone = $state(false);
+  const shownId = $derived(detail?.id);
+  $effect.pre(() => {
+    void shownId;
+    gone = false;
+  });
+  const audible = $derived(playable && !gone);
   /** Recording R32: Re-transcribe is offered for a ready note whose audio is kept. */
   const retranscribable = $derived(playable);
 
@@ -319,12 +324,21 @@
     }
   });
 
+  /** Esc answers a question under the command bar as its Cancel does. */
+  const onEscape = (cancel: () => void) => (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancel();
+    }
+  };
+
   function retranscribe(id: string, from: HTMLElement | null = null) {
     if (pending) {
       return;
     }
     askedFrom = from;
     error = null;
+    sending = null; // one question at a time
     askRetranscribe(id, {
       close: () => {
         if (closed === id) {
@@ -341,8 +355,9 @@
       read: () => invoke<NoteFile | null>("notes_get", { id }),
       ask: () =>
         new Promise<boolean>((resolve) => {
-          // A request whose note is no longer shown asks nothing, and never takes the place of the question shown.
-          if (detail?.id !== id) {
+          // A request whose note is no longer shown asks nothing, and never takes the place of the question shown, as
+          // Send to webhook's asked while this one waited for the note's saves.
+          if (detail?.id !== id || sending !== null) {
             resolve(false);
             return;
           }
@@ -451,6 +466,11 @@
   type WebhookView = { host: string | null; format: "json" | "slack"; revision: number };
   let webhook = $state<WebhookView | null>(null);
   let sending = $state<{ note: string; view: WebhookView & { host: string } } | null>(null);
+  // Its question goes with its note.
+  $effect.pre(() => {
+    void shownId;
+    sending = null;
+  });
   let sendBusy = $state(false);
   let sendButton = $state<HTMLButtonElement | null>(null);
   let share = $state<MenuButton | null>(null);
@@ -533,6 +553,7 @@
       } else if (item.kind === "send") {
         if (view !== null && view.host !== null && !sendBusy) {
           shared = null;
+          asking?.answer(false); // one question at a time
           sending = { note: id, view: { ...view, host: view.host } };
           void tick().then(() => sendButton?.focus());
         }
@@ -572,9 +593,6 @@
   function retry(id: string) {
     void act(() => invoke("notes_retry", { id }));
   }
-
-  /** R36: the note being recorded can be paused and resumed from its own detail too. */
-  const detailPause = $derived(detail !== null && detail.id === status.recording ? pauseAction(status) : null);
 
   const detailProgress = $derived(runningProgress(detail, progress));
 
@@ -638,27 +656,97 @@
        Summary, My notes and Transcript tabs. -->
   {#key detail.id}
     <NoteTitle bind:this={title} id={detail.id} title={detail.title} />
-    <p class="meta">
-      {detail.status === "draft"
-        ? S.notesMetaDraft(startText(detail.startLocal, new Date()), statusLabel(detail.status))
-        : S.notesMeta(startText(detail.startLocal, new Date()), lengthText(minutes(detail.startMs, detail.endMs)))}
-    </p>
+    {@const copies = copyable(detail)}
+    <div class="head">
+      <p class="meta">
+        {detail.status === "draft"
+          ? S.notesMetaDraft(startText(detail.startLocal, new Date()), statusLabel(detail.status))
+          : S.notesMeta(startText(detail.startLocal, new Date()), lengthText(minutes(detail.startMs, detail.endMs)))}
+      </p>
+      <!-- The command bar, one row beside the start and length (R27): Share, whose menu copies each part, sends to
+           the webhook and exports, Name the call while the note has a summary (summary R27), then More with Re-transcribe
+           and Delete. A question of either opens under it, and its Cancel gives the focus back to its button. -->
+      <div class="commands">
+        {#if shareMenu(copies, sendable(detail), canExport(detail)).length > 0}
+          <MenuButton bind:this={share} label={S.noteShare()} menu={shareItems}>
+            <span class="labelled">
+              <span class="icon" aria-hidden="true">{"\uE72D"}</span>
+              {S.noteShare()}
+              <span class="icon chevron" aria-hidden="true">{"\uE70D"}</span>
+            </span>
+          </MenuButton>
+        {/if}
+        {#if detail.status === "ready" && summaryOf.note === detail.id && summaryOf.has}
+          {@const id = detail.id}
+          <!-- Summary R27: held while a run of the note goes, this one's included. -->
+          <button
+            type="button"
+            title={S.noteTitleWriteTip()}
+            aria-disabled={summaryOf.running !== null}
+            onclick={() => void nameCall(id)}
+          >
+            <span class="labelled">
+              <span class="icon" aria-hidden="true">{"\uE8AC"}</span>
+              {S.noteTitleWrite()}
+            </span>
+          </button>
+        {/if}
+        {#if retranscribable || canTrash(detail)}
+          <MenuButton bind:this={more} label={S.noteMore()} title={S.noteMore()} menu={moreMenu}>
+            <span class="icon" aria-hidden="true">{"\uE712"}</span>
+          </MenuButton>
+        {/if}
+      </div>
+    </div>
+    {#if retranscribable && asking !== null && asking.id === detail.id}
+      {@const { answer } = asking}
+      {@const cancel = () => {
+        answer(false);
+        (askedFrom?.isConnected ? askedFrom : more)?.focus();
+      }}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div class="ask" role="group" aria-labelledby="retranscribe-ask" onkeydown={onEscape(cancel)}>
+        <p id="retranscribe-ask">{S.noteRetranscribeAsk()}</p>
+        <button type="button" bind:this={againButton} onkeydown={ignoreHeld} onclick={() => answer(true)}>
+          {S.notesActionRetranscribe()}
+        </button>
+        <button type="button" onclick={cancel}>{S.noteCancel()}</button>
+      </div>
+    {/if}
+    {#if sending !== null && sending.note === detail.id}
+      {@const asked = sending}
+      <!-- Webhook R4: what goes and to which host, named before the click; only Send sends. -->
+      {@const cancel = () => {
+        sending = null;
+        share?.focus();
+      }}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div class="ask" role="group" aria-labelledby="webhook-ask" onkeydown={onEscape(cancel)}>
+        <p id="webhook-ask">
+          {asked.view.format === "slack"
+            ? S.notesWebhookSendsSlack(asked.view.host)
+            : S.notesWebhookSends(asked.view.host)}
+        </p>
+        <button type="button" bind:this={sendButton} onkeydown={ignoreHeld} onclick={() => void send(asked)}>
+          {S.briefSend()}
+        </button>
+        <button type="button" onclick={cancel}>{S.noteCancel()}</button>
+      </div>
+    {/if}
+    <!-- What Share or the export did last for this note: Copied, Sent or Saved to, said as it changes; why not, as an
+         alert. -->
+    {@const said = shared?.note === detail.id ? shared : null}
+    {@const saved = said === null && exported?.id === detail.id ? exported.text : ""}
+    <p class="shared" role="status">{said !== null && !said.failed ? said.text : saved}</p>
+    {#if said !== null && said.failed}
+      <p class="error" role="alert">{said.text}</p>
+    {/if}
     <div class="about">
       <People id={detail.id} />
       <CollectionPick id={detail.id} />
     </div>
     {#if editError !== null && editError.note === detail.id}
       <p class="error" role="alert">{editError.text}</p>
-    {/if}
-    {#if detailPause !== null}
-      {@const { command, label, held } = detailPause}
-      <p class="pause-note">
-        {#if status.paused && !status.resuming}<span class="paused">{S.recordPaused()}</span>{/if}
-        <!-- R36, R40: held while a Resume opens the devices and once a Stop is taken. -->
-        <button type="button" onclick={() => !held && act(() => invoke(command))} aria-disabled={pending || held}>
-          {label}
-        </button>
-      </p>
     {/if}
     <!-- One quiet line per warning, the same one of both sources as one sentence (R23). -->
     {#each shownWarnings(detail, losses) as { code, kinds } (code)}
@@ -719,93 +807,6 @@
         ></progress>
       </div>
     {/if}
-    <!-- The command bar, one row (R27): Share, whose menu copies each part, sends to the webhook and exports, Name the
-         call while the note has a summary (summary R27), then More
-         with Re-transcribe and Delete, set apart at its end. A question of either opens under it, and its Cancel gives
-         the focus back to its button. -->
-    {@const copies = copyable(detail)}
-    <div class="commands">
-      {#if shareMenu(copies, sendable(detail), canExport(detail)).length > 0}
-        <MenuButton bind:this={share} label={S.noteShare()} menu={shareItems}>
-          <span class="labelled">
-            <span class="icon" aria-hidden="true">{"\uE72D"}</span>
-            {S.noteShare()}
-            <span class="icon chevron" aria-hidden="true">{"\uE70D"}</span>
-          </span>
-        </MenuButton>
-      {/if}
-      {#if detail.status === "ready" && summaryOf.note === detail.id && summaryOf.has}
-        {@const id = detail.id}
-        <!-- Summary R27: held while a run of the note goes, this one's included. -->
-        <button
-          type="button"
-          title={S.noteTitleWriteTip()}
-          aria-disabled={summaryOf.running !== null}
-          onclick={() => void nameCall(id)}
-        >
-          <span class="labelled">
-            <span class="icon" aria-hidden="true">{"\uE8AC"}</span>
-            {S.noteTitleWrite()}
-          </span>
-        </button>
-      {/if}
-      {#if retranscribable || canTrash(detail)}
-        <span class="end">
-          <MenuButton bind:this={more} label={S.noteMore()} title={S.noteMore()} menu={moreMenu}>
-            <span class="icon" aria-hidden="true">{"\uE712"}</span>
-          </MenuButton>
-        </span>
-      {/if}
-    </div>
-    {#if retranscribable && asking !== null && asking.id === detail.id}
-      {@const { answer } = asking}
-      <div class="ask" role="group" aria-labelledby="retranscribe-ask">
-        <p id="retranscribe-ask">{S.noteRetranscribeAsk()}</p>
-        <button type="button" bind:this={againButton} onkeydown={ignoreHeld} onclick={() => answer(true)}>
-          {S.notesActionRetranscribe()}
-        </button>
-        <button
-          type="button"
-          onclick={() => {
-            answer(false);
-            (askedFrom?.isConnected ? askedFrom : more)?.focus();
-          }}
-        >
-          {S.noteCancel()}
-        </button>
-      </div>
-    {/if}
-    {#if sending !== null && sending.note === detail.id}
-      {@const asked = sending}
-      <!-- Webhook R4: what goes and to which host, named before the click; only Send sends. -->
-      <div class="ask" role="group" aria-labelledby="webhook-ask">
-        <p id="webhook-ask">
-          {asked.view.format === "slack"
-            ? S.notesWebhookSendsSlack(asked.view.host)
-            : S.notesWebhookSends(asked.view.host)}
-        </p>
-        <button type="button" bind:this={sendButton} onkeydown={ignoreHeld} onclick={() => void send(asked)}>
-          {S.briefSend()}
-        </button>
-        <button
-          type="button"
-          onclick={() => {
-            sending = null;
-            share?.focus();
-          }}
-        >
-          {S.noteCancel()}
-        </button>
-      </div>
-    {/if}
-    <!-- What Share or the export did last for this note: Copied, Sent or Saved to, said as it changes; why not, as an
-         alert. -->
-    {@const said = shared?.note === detail.id ? shared : null}
-    {@const saved = said === null && exported?.id === detail.id ? exported.text : ""}
-    <p class="shared" role="status">{said !== null && !said.failed ? said.text : saved}</p>
-    {#if said !== null && said.failed}
-      <p class="error" role="alert">{said.text}</p>
-    {/if}
     <NoteTabs bind:this={tabs} id={detail.id} status={detail.status} transcriptControl={playable} onselect={tabShown}>
       {#snippet summary()}
         <!-- A ready note's summary first, what it is opened for, then Ask about this call. -->
@@ -818,11 +819,16 @@
         <Ask only={detail.id} ontime={showTime} />
       {/snippet}
       {#snippet notes()}
-        <MyNotes id={detail.id} saved={detail.myNotes} focus={startsInMyNotes(detail)} />
+        <MyNotes
+          id={detail.id}
+          saved={detail.myNotes}
+          focus={startsInMyNotes(detail)}
+          named={detail.status === "draft"}
+        />
       {/snippet}
       {#snippet transcript()}
         {#if playable}
-          <Player id={detail.id} />
+          <Player id={detail.id} bind:gone />
         {:else if audioDeletion()?.note === detail.id}
           {@const { error: failed } = audioDeletion()!}
           <!-- Recording R31: where the player was, the audio moved, or why not with Delete audio again for what is
@@ -846,12 +852,13 @@
           </p>
         {/if}
         {#if detail.status === "ready"}
-          <SpeakerInsights note={detail} {playable} />
+          <SpeakerInsights note={detail} playable={audible} />
         {/if}
         <Transcript
           bind:this={finder}
           {detail}
-          {playable}
+          playable={audible}
+          clippable={playable}
           {hideFillers}
           editable={transcriptEditable}
           {heard}
@@ -886,12 +893,9 @@
     gap: 8px 24px;
     margin: 0 0 4px;
   }
-  .warning,
-  .paused {
-    color: var(--delia-muted);
-  }
   /* Quiet, in the size of the line under the title; a wrap never leaves one word alone. */
   .warning {
+    color: var(--delia-muted);
     margin: 0 0 4px;
     font-size: 13px;
     text-wrap: pretty;
@@ -901,11 +905,6 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 6px;
-  }
-  .pause-note {
-    display: flex;
-    align-items: center;
-    gap: 8px;
   }
   .progress {
     max-width: 360px;
@@ -917,18 +916,41 @@
     display: block;
     margin-bottom: 6px;
   }
+  /* No note picked: the line in the middle of the note's place, as Windows' list-and-detail pages have it. */
   .empty {
+    margin: 20vh 0 0;
     color: var(--delia-muted);
+    text-align: center;
   }
+  /* The start and length, and the command bar at the row's end, or under them in a narrow column. */
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-bottom: 8px;
+  }
+  .head .meta {
+    margin: 0;
+  }
+  /* AppBarButton: no edge or fill until the pointer is on one. */
   .commands {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 8px;
+    gap: 4px;
+    margin: 0 -8px;
   }
-  /* More, set apart at the bar's end. */
-  .commands .end {
-    margin-left: auto;
+  .commands > :global(button) {
+    padding-inline: 8px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .commands > :global(button:hover) {
+    background: var(--fill-subtle-hover);
+  }
+  .commands > :global(button:active) {
+    background: var(--fill-subtle-pressed);
   }
   /* Share's icon, its name and its arrow. */
   .labelled {
@@ -944,14 +966,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-top: 12px;
+    margin-bottom: 12px;
   }
   .ask p {
     flex-basis: 100%;
     margin: 0;
   }
   .shared {
-    margin: 8px 0 0;
+    margin: 0 0 8px;
     color: var(--delia-muted);
   }
   /* Kept in the accessibility tree while empty, so what it says next is announced. */

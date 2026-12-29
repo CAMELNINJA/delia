@@ -8,7 +8,10 @@ export interface Changes {
 
 /** The versions given out, the newest first. Raising Delia's version adds its lines here (docs/operations/build.md). */
 export const CHANGES: Changes[] = [
-  { version: "0.7.0", lines: [S.changesWhatsNew] },
+  {
+    version: "0.7.0",
+    lines: [S.changesSimplerWindow, S.changesNarrowWindow, S.changesArrowKeys, S.changesWhatsNew],
+  },
   { version: "0.6.0", lines: [S.changesClaudeRequest, S.changesSidebarFits, S.changesInstallerNotesStay] },
   { version: "0.5.0", lines: [S.changesAssistantsPage, S.changesToolbarHidden, S.changesNextCallOffered] },
 ];

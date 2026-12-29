@@ -386,14 +386,14 @@
 
 
 <h1>{S.pageSettings()}</h1>
-<Updates />
 <nav class="sections" aria-label={S.settingsSections()}>
   <ul>
     {#each GROUPS as [id, name] (id)}
-      <li><button type="button" onclick={() => jump(id)}>{name}</button></li>
+      <li><button type="button" class="subtle" onclick={() => jump(id)}>{name}</button></li>
     {/each}
   </ul>
 </nav>
+<div class="top"><Updates /></div>
 
 <!-- Windows Settings: a heading for each group, then its cards. -->
 <section class="group">
@@ -430,7 +430,7 @@
         {S.settingsPill()}
       </label>
     {:else}
-      <label>
+      <label class="setting">
         {S.settingsPillMode()}
         <select value={pill ?? ""} disabled={pill === null}
           onchange={(event) => switchPill(event.currentTarget.value as PillMode)}>
@@ -465,7 +465,7 @@
 <section class="group">
   <h2 id="settings-appearance" tabindex="-1">{S.settingsAppearance()}</h2>
   <div class="card">
-    <label class="field">
+    <label class="setting">
       {S.settingsTheme()}
       <select
         value={theme ?? ""}
@@ -482,7 +482,7 @@
     {/if}
   </div>
   <div class="card">
-    <label class="field">
+    <label class="setting">
       {S.settingsLanguage()}
       <!-- Each language is named in itself, and read so by a screen reader. -->
       <select
@@ -507,7 +507,7 @@
 <section class="group">
   <h2 id="settings-recording" tabindex="-1">{S.settingsRecording()}</h2>
   <div class="card">
-    <MicrophonePick />
+    <MicrophonePick setting />
     <label>
       <input
         type="checkbox"
@@ -523,24 +523,26 @@
     {/if}
   </div>
   <div class="card">
-    <h3>{S.settingsShortcut()}</h3>
+    <div class="setting">
+      <span id="shortcut-name">{S.settingsShortcut()}</span>
+      {#if shortcut !== null}
+        <span class="controls">
+          <kbd id="shortcut-combination">{shortcut.combination}</kbd>
+          <button
+            type="button"
+            class="change"
+            aria-pressed={capturing}
+            aria-describedby="shortcut-name shortcut-combination"
+            onclick={change}
+            onkeydown={captureKey}
+            onblur={() => void endCapture()}
+          >
+            {S.settingsShortcutChange()}
+          </button>
+        </span>
+      {/if}
+    </div>
     <p class="detail">{S.settingsShortcutDetail()}</p>
-    {#if shortcut !== null}
-      <p class="combination">
-        <kbd id="shortcut-combination">{shortcut.combination}</kbd>
-        <button
-          type="button"
-          class="change"
-          aria-pressed={capturing}
-          aria-describedby="shortcut-combination"
-          onclick={change}
-          onkeydown={captureKey}
-          onblur={() => void endCapture()}
-        >
-          {S.settingsShortcutChange()}
-        </button>
-      </p>
-    {/if}
     <p class="detail" role="status">{capturing ? S.settingsShortcutPress() : ""}</p>
     {#if shortcutError}
       <p class="error" role="alert">{shortcutError}</p>
@@ -640,54 +642,31 @@
 </section>
 
 <style>
-  /* One button per group, in a row that wraps. */
+  /* One button per group, in a row that wraps, the first one's text where the page's starts. */
   .sections ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin: 0;
+    gap: 4px;
+    margin: -8px 0 16px -12px;
     padding: 0;
     list-style: none;
   }
-  /* Windows Settings: a group's heading in Subtitle, then its cards 4 px apart, each titled in Body Strong. */
+  /* Windows Settings: a group's heading in Subtitle, then its cards. */
+  .top,
   .group {
     max-width: 960px;
+  }
+  .group {
     margin-top: 32px;
+  }
+  /* Kept in the accessibility tree while empty, so what it says next is announced. */
+  .detail:empty {
+    margin: 0;
   }
   /* Brought to the top by the sections' buttons, with room above it. */
   .group > h2 {
     margin: 0 0 8px;
     scroll-margin-top: 16px;
-  }
-  .card {
-    padding: 12px 16px;
-    border: 1px solid var(--stroke-card);
-    border-radius: var(--radius-control);
-    background: var(--fill-card);
-  }
-  .card + .card {
-    margin-top: 4px;
-  }
-  .card :global(h3) {
-    margin: 0 0 4px;
-  }
-  .card :global(p:last-child) {
-    margin-bottom: 0;
-  }
-  /* A list under its name, as Windows Settings' drop-down in a card. */
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    max-width: 320px;
-  }
-  .combination {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .setup summary {
-    min-height: 20px;
   }
   .setup[open] summary {
     margin-bottom: 12px;

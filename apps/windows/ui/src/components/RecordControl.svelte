@@ -146,18 +146,19 @@
         {pause.label}
       </button>
     {/if}
+    {#if recording}
+      <!-- The elapsed time is a timer, which nobody announces each second; "Paused" is announced as it comes. -->
+      <span class="clock">
+        {#if status.saving}
+          <span class="saving" role="status">{S.recordSavingElapsed(clock(status.elapsedMs))}</span>
+        {:else}
+          <span role="timer">{clock(status.elapsedMs)}</span>
+          <span class="paused" role="status">{status.paused && !status.resuming ? S.recordPaused() : ""}</span>
+        {/if}
+      </span>
+      <div class="pick"><MicrophonePick /></div>
+    {/if}
   </div>
-  {#if recording}
-    <!-- The elapsed time is a timer, which nobody announces each second; "Paused" is announced as it comes. -->
-    <span class="clock">
-      {#if status.saving}
-        <span class="saving" role="status">{S.recordSavingElapsed(clock(status.elapsedMs))}</span>
-      {:else}
-        <span role="timer">{clock(status.elapsedMs)}</span>
-        <span class="paused" role="status">{status.paused && !status.resuming ? S.recordPaused() : ""}</span>
-      {/if}
-    </span>
-  {/if}
   {#if status.sources.length > 0}
     <div class="sources">
       {#each status.sources as source (source.kind)}
@@ -187,9 +188,6 @@
         </p>
       {/each}
     </div>
-  {/if}
-  {#if recording}
-    <MicrophonePick />
   {/if}
   {#if tip}
     <p class="tip">
@@ -232,8 +230,17 @@
   }
   .buttons {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+  }
+  /* The microphone at the row's end, under the buttons in a narrow window. */
+  .pick {
+    flex: 1 1 14rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
   }
   /* An info bar: a tinted card with a full edge. */
   .mic-card {
@@ -296,6 +303,7 @@
     opacity: 0.5;
   }
   .clock {
+    margin-left: 8px;
     font: 600 20px/28px var(--font-display);
     font-variant-numeric: tabular-nums;
   }

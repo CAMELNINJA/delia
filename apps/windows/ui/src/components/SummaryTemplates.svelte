@@ -146,7 +146,7 @@
   {#if view.newer}
     <p class="detail">{S.summaryErrorTemplatesNewer()}</p>
   {:else}
-    <label class="field">
+    <label class="setting">
       {S.summaryTemplatesDefault()}
       <select value={view.default} onchange={(event) => chooseDefault(event.currentTarget)} aria-disabled={busy}>
         {#each TEMPLATES as t (t)}
@@ -157,31 +157,33 @@
         {/each}
       </select>
     </label>
-    <ul class="templates">
-      {#each TEMPLATES as t (t)}
-        <li><span class="name">{templateName(t)}</span> <span class="detail">{S.summaryTemplatesBuiltIn()}</span></li>
-      {/each}
-      {#each view.templates as t (t.id)}
-        <li>
-          <span class="name">{t.name}</span>
-          {#if deleting === t.id}
-            <span class="detail">{S.summaryTemplatesDeleteConfirm(t.name)}</span>
-            <button type="button" onclick={() => remove(t.id)} aria-disabled={busy}>{S.summaryTemplatesDelete()}</button>
-            <button type="button" onclick={() => (deleting = null)}>{S.summaryTemplatesCancel()}</button>
-          {:else}
-            <button type="button" onclick={() => open(t.id)} aria-disabled={busy || editing !== undefined} aria-label={`${S.summaryTemplatesEdit()} ${t.name}`}>{S.summaryTemplatesEdit()}</button>
-            <button type="button" onclick={() => askDelete(t.id)} aria-disabled={busy} aria-label={`${S.summaryTemplatesDelete()} ${t.name}`}>
-              {S.summaryTemplatesDelete()}
-            </button>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-    {#if view.templates.length === 0}
-      <p class="detail">{S.summaryTemplatesNone()}</p>
+    {#if view.templates.length > 0}
+      <!-- The user's own; the built-in ones are in the list above. -->
+      <ul class="templates">
+        {#each view.templates as t (t.id)}
+          <li>
+            <span class="name">{t.name}</span>
+            {#if deleting === t.id}
+              <span class="detail">{S.summaryTemplatesDeleteConfirm(t.name)}</span>
+              <button type="button" onclick={() => remove(t.id)} aria-disabled={busy}>{S.summaryTemplatesDelete()}</button>
+              <button type="button" onclick={() => (deleting = null)}>{S.summaryTemplatesCancel()}</button>
+            {:else}
+              <button type="button" onclick={() => open(t.id)} aria-disabled={busy || editing !== undefined} aria-label={`${S.summaryTemplatesEdit()} ${t.name}`}>{S.summaryTemplatesEdit()}</button>
+              <button type="button" onclick={() => askDelete(t.id)} aria-disabled={busy} aria-label={`${S.summaryTemplatesDelete()} ${t.name}`}>
+                {S.summaryTemplatesDelete()}
+              </button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
     {/if}
     {#if editing === undefined}
-      <button type="button" bind:this={addButton} onclick={() => open(null)} aria-disabled={busy}>{S.summaryTemplatesAdd()}</button>
+      <div class="setting">
+        {#if view.templates.length === 0}
+          <p class="detail">{S.summaryTemplatesNone()}</p>
+        {/if}
+        <button type="button" bind:this={addButton} onclick={() => open(null)} aria-disabled={busy}>{S.summaryTemplatesAdd()}</button>
+      </div>
     {:else}
       <form
         class="form"
@@ -234,6 +236,7 @@
     flex-wrap: wrap;
   }
   .name {
+    margin-right: auto;
     font-weight: 600;
   }
   textarea {

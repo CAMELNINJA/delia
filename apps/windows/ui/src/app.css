@@ -121,6 +121,11 @@
     outline-offset: 1px;
   }
 
+  /* What takes the focus only so that a screen reader starts there is no control to point at. */
+  [tabindex="-1"]:is(h1, h2, div):focus-visible {
+    outline: none;
+  }
+
   /* A glyph of Segoe Fluent Icons, which Windows 11 ships, or of Segoe MDL2 Assets, which has the same code points;
      always beside the words that name its control, so it is hidden from screen readers. */
   .icon {
@@ -172,6 +177,60 @@
   button.primary:active {
     background: color-mix(in srgb, var(--delia-coral) 80%, var(--delia-bg));
     color: var(--text-on-accent);
+  }
+  /* A subtle button, SubtleButtonStyle: no edge or fill until the pointer is on it, for what stands beside a row or a
+     title and is not its main action. */
+  button.subtle {
+    border-color: transparent;
+    background: transparent;
+  }
+  button.subtle:hover {
+    background: var(--fill-subtle-hover);
+  }
+  button.subtle:active {
+    background: var(--fill-subtle-pressed);
+  }
+  /* Windows' selector bar, the note's tabs and Meetings' views: the choices as text, the selected one in the text colour
+     with a 16 by 3 px coral indicator under it, as the navigation pane's current page has one beside it. */
+  .selector {
+    position: relative;
+    display: flex;
+    gap: 4px;
+    anchor-scope: --selected;
+  }
+  .selector > button {
+    padding: 5px 12px 9px;
+    border: none;
+    background: transparent;
+    color: var(--delia-muted);
+    font-weight: 600;
+  }
+  .selector > button:hover {
+    background: var(--fill-subtle-hover);
+    color: var(--delia-text);
+  }
+  .selector > button:active {
+    background: var(--fill-subtle-pressed);
+    color: var(--delia-muted);
+  }
+  .selector > :is([aria-selected="true"], [aria-pressed="true"]) {
+    anchor-name: --selected;
+    color: var(--delia-text);
+  }
+  /* One indicator for the bar, under the selected choice, which slides to the one selected next and takes no click. */
+  .selector::after {
+    content: "";
+    position: absolute;
+    position-anchor: --selected;
+    left: anchor(center);
+    bottom: 1px;
+    width: 16px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--delia-coral);
+    translate: -50% 0;
+    pointer-events: none;
+    transition: left var(--motion-slow) var(--motion-ease);
   }
   /* A button that reads as text: a time that plays from its line, a person's remove. */
   button.link {
@@ -284,6 +343,80 @@
     gap: 12px;
     min-height: var(--control-height);
   }
+  /* A card of Windows Settings: titled in Body Strong where it has a title, the cards of a group 4 px apart. */
+  .card {
+    padding: 12px 16px;
+    border: 1px solid var(--stroke-card);
+    border-radius: var(--radius-control);
+    background: var(--fill-card);
+  }
+  .card + .card {
+    margin-top: 4px;
+  }
+  .card h3 {
+    margin: 0 0 4px;
+  }
+  .card p:last-child {
+    margin-bottom: 0;
+  }
+  .card summary::after {
+    margin-left: auto;
+  }
+  /* A setting whose control is a list or buttons, on the same row: its name, then the control at the end; under the
+     name when the row is too narrow for both. */
+  .setting {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px 16px;
+    min-height: var(--control-height);
+  }
+  .setting select {
+    min-width: min(12rem, 100%);
+    max-width: 100%;
+  }
+  .setting > p {
+    flex: 1 1 16rem;
+    margin: 0;
+  }
+  .setting > .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+  }
+  /* Read by a screen reader and not shown, where what stands above already says it. */
+  .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .setting + .setting {
+    margin-top: 8px;
+  }
+  /* Expander: its whole line opens it, the chevron after its words, or at the end of a card's row. */
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--control-height);
+    border-radius: var(--radius-control);
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+  summary::after {
+    /* Not part of its name; the browser says whether it is open. */
+    content: "\E70D" / "";
+    font: 12px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
+  }
+  details[open] > summary::after {
+    content: "\E70E" / "";
+  }
   input[type="checkbox"][role="switch"]::before {
     content: "";
     position: absolute;
@@ -370,6 +503,9 @@
   /* A Windows contrast theme draws every control in its system colours: the switch keeps its shape in them, and a
      control while an action runs is drawn as Windows draws a disabled one, in GrayText. */
   @media (forced-colors: active) {
+    .selector::after {
+      background: Highlight;
+    }
     button.primary {
       border-color: ButtonText;
     }

@@ -111,7 +111,7 @@
     <ul>
       {#each people as name, i (name)}
         <li>
-          {name}
+          <span class="name">{name}</span>
           <button type="button" aria-label={S.peopleRemove(name)} onclick={() => {
               save(removePerson(people, i));
               // Its button goes with it, so Add person takes the focus.
@@ -128,7 +128,7 @@
           spellcheck="false"
           autocomplete="off"
           onkeydown={(event) => {
-            if (event.key === "Enter") {
+            if (event.key === "Enter" && !event.isComposing) {
               event.preventDefault();
               add(event.currentTarget);
             }
@@ -172,10 +172,17 @@
     display: flex;
     align-items: center;
     gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 1px 2px 1px 8px;
     border: 1px solid var(--stroke-control);
     border-radius: var(--radius-control);
     background: var(--fill-control);
+  }
+  .name {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   li.add {
     min-width: 0;

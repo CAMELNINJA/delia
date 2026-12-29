@@ -98,12 +98,12 @@
 <!-- Record beside the heading, a card of its own only while it has more to show, as in the Notes toolbar. -->
 <div class="head">
   <h1 id="{heading}-home" tabindex="-1">{S.pageHome()}</h1>
+  <!-- Recording R41: beside Record; while a call records, the recording's card holds it. -->
+  {#if status.recording === null}
+    <MicrophonePick />
+  {/if}
   <RecordControl {status} {micDenied} compact bind:pending bind:error />
 </div>
-<!-- Recording R41: under Record; while a call records, the recording's card holds it. -->
-{#if status.recording === null}
-  <div class="microphone"><MicrophonePick /></div>
-{/if}
 {#if error}
   <p class="error" role="alert">{error}</p>
 {/if}
@@ -219,22 +219,19 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: 12px;
     margin-bottom: 16px;
   }
   .head h1 {
-    margin: 0;
-  }
-  .microphone {
-    margin-bottom: 16px;
+    margin: 0 auto 0 0;
   }
   .recent {
     margin: 16px 0 24px;
   }
+  /* Out by the rows' own padding, so their text starts where the headings do. */
   ul {
     list-style: none;
-    margin: 0;
+    margin: 0 -12px;
     padding: 0;
     display: flex;
     flex-direction: column;

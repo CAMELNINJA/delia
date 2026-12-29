@@ -6,6 +6,7 @@
   import { listen, TauriEvent } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { NO_COLLECTIONS, counts, keptFilter, type CollectionsView } from "./lib/collections.ts";
   import { latestRead } from "./lib/summary.ts";
   import { COMPLETE_AT_LAUNCH, newest } from "./lib/setup.ts";
@@ -54,6 +55,30 @@
     settings: "\uE713",
     setup: "\uE9D5",
   };
+
+  // Windows' navigation view in a narrow window: the pane is a strip of icons, and its button, or the search taking the
+  // focus, opens it over the page until a page is picked, Esc, or a press or the focus elsewhere.
+  const strip = new MediaQuery("max-width: 800px");
+  let paneOpen = $state(false);
+  let pane = $state<HTMLElement>();
+  let toggle = $state<HTMLButtonElement>();
+  // The strip hides what the pane showed, so its button takes the focus.
+  function closePane() {
+    paneOpen = false;
+    toggle?.focus();
+  }
+  /** The Settings page, the sidebar opened over a narrow window's page closed first. */
+  function openSettings() {
+    if (paneOpen) {
+      closePane();
+    }
+    location.hash = "#settings";
+  }
+  function leavePane(event: Event) {
+    if (!pane?.contains(event.target as Node)) {
+      paneOpen = false;
+    }
+  }
 
   // The page and the selected note live in the URL: a window made again after a close opens at the closed one's URL.
   let page = $state(pageOf(new URL(location.href)));
@@ -233,7 +258,7 @@
 
   // The note the user picked last: only its changes are asked for again, so a change to the note still shown never
   // overrides the newer pick while that answer is on its way.
-  let selected: string | null = noteOf(new URL(location.href));
+  let selected = $state<string | null>(noteOf(new URL(location.href)));
 
   function selectNote(id: string) {
     selected = id;
@@ -350,7 +375,7 @@
     }
     const command = windowCommand(event);
     if (command === "settings") {
-      location.hash = "#settings";
+      openSettings();
     } else if (command === "newNote") {
       askNewNote();
       location.hash = "#notes";
@@ -364,95 +389,129 @@
 </script>
 
 <svelte:head><meta name="description" content={S.appDescription()} /></svelte:head>
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onpointerdown={leavePane} onfocusin={leavePane} />
 
-<nav aria-label={S.navLabel()}>
-  <p class="app">{S.appName()}</p>
-  <SidebarSearch list={shownList} onopen={openNote} onask={askAbout} />
-  {#each sidebar(steps, COMPLETE_AT_LAUNCH) as item (item)}
-    <!-- Notes is every note: a collection chosen below is its own item (collections R5). -->
-    <a
-      href="#{item}"
-      data-page={item}
-      aria-current={page === item && (item !== "notes" || collection === "") ? "page" : undefined}
-      title={item === "settings" ? WINDOW.settings.text : undefined}
-      aria-keyshortcuts={item === "settings" ? WINDOW.settings.aria : undefined}
-      onclick={() => {
-        if (item === "notes") {
-          collection = "";
-          showNotesList();
-        }
-      }}
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<nav
+  aria-label={S.navLabel()}
+  class:open={paneOpen}
+  bind:this={pane}
+  onfocusin={(event) => {
+    if (event.target instanceof HTMLInputElement) {
+      paneOpen = true;
+    }
+  }}
+  onclick={(event) => {
+    if (paneOpen && (event.target as Element).closest("a") !== null) {
+      closePane();
+    }
+  }}
+  onkeydown={(event) => {
+    if (event.key === "Escape" && !event.defaultPrevented && paneOpen) {
+      closePane();
+    }
+  }}
+>
+  {#if strip.current}
+    <button
+      type="button"
+      class="toggle subtle"
+      bind:this={toggle}
+      aria-label={S.navLabel()}
+      title={S.navLabel()}
+      aria-expanded={paneOpen}
+      onclick={() => (paneOpen = !paneOpen)}><span class="icon" aria-hidden="true">&#xE700;</span></button
     >
-      <span class="icon" aria-hidden="true">{ICON[item]}</span>
-      {TITLE[item]()}
-    </a>
-  {/each}
-  <!-- Collections R5: each collection with how many of the listed notes it holds, opening Notes filtered to it, and
-       Add collection, which names a new one in place. -->
-  <section class="collections" aria-labelledby="sidebar-collections">
-    <h2 id="sidebar-collections">{S.settingsCollections()}</h2>
-    <ul>
-      {#each collections.collections as item (item.id)}
-        <li>
-          <a
-            href="#notes"
-            data-collection={item.id}
-            title={item.name}
-            aria-label={S.settingsCollectionsItem(item.name, String(counted[item.id]))}
-            aria-current={page === "notes" && collection === item.id ? "page" : undefined}
-            onclick={() => {
-              collection = item.id;
-              showNotesList();
-            }}
-          >
-            <span class="icon" aria-hidden="true">&#xE8B7;</span>
-            <span class="name">{item.name}</span>
-            <span class="count">{counted[item.id]}</span>
-          </a>
-        </li>
-      {/each}
-    </ul>
-    {#if adding === null}
-      <button
-        type="button"
-        class="add"
-        bind:this={addButton}
-        onclick={openAdd}
-      >
-        <span class="icon" aria-hidden="true">&#xE710;</span>
-        {S.settingsCollectionsAdd()}
-      </button>
-    {:else}
-      <form
-        class="adding"
-        onsubmit={(event) => {
-          event.preventDefault();
-          void addCollection();
+  {/if}
+  <SidebarSearch list={shownList} onopen={openNote} onask={askAbout} />
+  <!-- What scrolls when the window is too low for it, between the search and the pane's foot. -->
+  <div class="items">
+    {#each sidebar(steps, COMPLETE_AT_LAUNCH) as item (item)}
+      <!-- Notes is every note: a collection chosen below is its own item (collections R5), which the strip of icons
+           does not show. -->
+      <a
+        href="#{item}"
+        data-page={item}
+        aria-current={page === item && (item !== "notes" || collection === "" || (strip.current && !paneOpen)) ? "page" : undefined}
+        title={strip.current && !paneOpen ? TITLE[item]() : item === "settings" ? WINDOW.settings.text : undefined}
+        aria-keyshortcuts={item === "settings" ? WINDOW.settings.aria : undefined}
+        onclick={() => {
+          if (item === "notes") {
+            collection = "";
+            showNotesList();
+          }
         }}
       >
-        <input
-          bind:this={addBox}
-          bind:value={adding}
-          aria-label={S.settingsCollectionsName()}
-          placeholder={S.settingsCollectionsName()}
-          onkeydown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              closeAdd();
-            }
+        <span class="icon" aria-hidden="true">{ICON[item]}</span>
+        {TITLE[item]()}
+      </a>
+    {/each}
+    <!-- Collections R5: each collection with how many of the listed notes it holds, opening Notes filtered to it, and
+         Add collection, which names a new one in place. -->
+    <section class="collections" aria-labelledby="sidebar-collections">
+      <h2 id="sidebar-collections">{S.settingsCollections()}</h2>
+      <ul>
+        {#each collections.collections as item (item.id)}
+          <li>
+            <a
+              href="#notes"
+              data-collection={item.id}
+              title={item.name}
+              aria-label={S.settingsCollectionsItem(item.name, String(counted[item.id]))}
+              aria-current={page === "notes" && collection === item.id ? "page" : undefined}
+              onclick={() => {
+                collection = item.id;
+                showNotesList();
+              }}
+            >
+              <span class="icon" aria-hidden="true">&#xE8B7;</span>
+              <span class="name">{item.name}</span>
+              <span class="count">{counted[item.id]}</span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+      {#if adding === null}
+        <button
+          type="button"
+          class="add"
+          bind:this={addButton}
+          onclick={openAdd}
+        >
+          <span class="icon" aria-hidden="true">&#xE710;</span>
+          {S.settingsCollectionsAdd()}
+        </button>
+      {:else}
+        <form
+          class="adding"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void addCollection();
           }}
-        />
-        <div class="row">
-          <button type="submit" class="primary">{S.settingsCollectionsAdd()}</button>
-          <button type="button" onclick={closeAdd}>{S.noteCancel()}</button>
-        </div>
-        {#if addError !== null}
-          <p class="error" role="alert">{addError}</p>
-        {/if}
-      </form>
-    {/if}
-  </section>
+        >
+          <input
+            bind:this={addBox}
+            bind:value={adding}
+            aria-label={S.settingsCollectionsName()}
+            placeholder={S.settingsCollectionsName()}
+            onkeydown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                closeAdd();
+              }
+            }}
+          />
+          <div class="row">
+            <button type="submit" class="primary">{S.settingsCollectionsAdd()}</button>
+            <button type="button" onclick={closeAdd}>{S.noteCancel()}</button>
+          </div>
+          {#if addError !== null}
+            <p class="error" role="alert">{addError}</p>
+          {/if}
+        </form>
+      {/if}
+    </section>
+  </div>
   <!-- Recording R46: the recording, at the pane's foot, opening its note; its time is no live region, so it is read only
        when the button is. -->
   {#if recordingFoot !== null}
@@ -481,7 +540,7 @@
   {/if}
   <!-- Updates R6 -->
   {#if news}
-    <button type="button" class="activity" onclick={() => (location.hash = "#settings")}>{S.updateNewsIn(version)}</button>
+    <button type="button" class="activity" onclick={openSettings}>{S.updateNewsIn(version)}</button>
   {/if}
 </nav>
 
@@ -496,6 +555,7 @@
       list={shownList}
       {listLoaded}
       detail={shownDetail}
+      picked={selected}
       {audioKept}
       {audioLeft}
       {stopped}
@@ -536,13 +596,22 @@
     min-height: 0;
     padding: 12px 4px;
   }
-  /* The pages' names set the pane's width, each on one line in every language; what else it holds takes that width. */
-  nav > :global(:not(a)) {
-    contain: inline-size;
+  /* 3 px around the items, so the scrolling never clips their focus ring. */
+  .items {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    margin: -3px;
+    padding: 3px;
+    overflow: hidden auto;
+    scrollbar-width: thin;
   }
-  .app {
-    margin: 4px 16px 12px;
-    font: 600 14px/20px var(--font-text);
+  /* The pages' names set the pane's width, each on one line in every language; what else it holds takes that width. */
+  nav > :global(:not(.items)),
+  .collections {
+    contain: inline-size;
   }
   /* NavigationViewItem: a 16 px glyph and the name, 12 px apart. */
   nav a {
@@ -554,7 +623,7 @@
     border-radius: var(--radius-control);
     text-decoration: none;
   }
-  nav > a {
+  .items > a {
     white-space: nowrap;
   }
   nav a:hover {
@@ -564,13 +633,11 @@
     background: var(--fill-subtle-pressed);
     color: var(--delia-muted);
   }
-  /* The collections: a header in Caption type, then the items, the list scrolling past what fits, so neither the pane
-     nor the search's flyout above it scrolls. */
+  /* The collections: a header in Caption type, then the items. */
   .collections {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    min-height: 0;
     margin-top: 12px;
   }
   .collections h2 {
@@ -578,15 +645,12 @@
     color: var(--delia-muted);
     font: 12px/16px var(--font-text);
   }
-  /* 3 px around the items, so the scrolling list never clips their focus ring. */
   .collections ul {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    min-height: 0;
-    margin: -3px;
-    padding: 3px;
-    overflow-y: auto;
+    margin: 0;
+    padding: 0;
     list-style: none;
   }
   .name {
@@ -633,7 +697,7 @@
   nav a[aria-current="page"] {
     background: var(--fill-subtle-hover);
   }
-  nav > a[aria-current="page"] {
+  .items > a[aria-current="page"] {
     anchor-name: --current-page;
   }
   /* Recording R46: the recording at the pane's foot, its time in tabular figures, a coral dot before it, hollow while
@@ -695,9 +759,8 @@
     background: var(--fill-subtle-pressed);
   }
   /* The selection indicator: a 3 by 16 pill at the current item's start, which takes no click from it. The pages
-     share one, which slides to the page current next; a collection's is in its row, so the scrolling list clips it
-     as it clips the row. */
-  nav:has(> a[aria-current="page"])::after,
+     share one, which slides to the page current next; a collection's is in its row. */
+  .items:has(> a[aria-current="page"])::after,
   .collections a[aria-current="page"]::before {
     content: "";
     position: absolute;
@@ -708,7 +771,7 @@
     translate: 0 -50%;
     pointer-events: none;
   }
-  nav:has(> a[aria-current="page"])::after {
+  .items:has(> a[aria-current="page"])::after {
     position-anchor: --current-page;
     left: anchor(left);
     top: anchor(center);
@@ -740,9 +803,51 @@
       padding: 20px 24px 32px;
     }
   }
+  /* Narrower still, the navigation view's compact pane: 48 px of icons, opened over the page as a flyout. */
+  .toggle {
+    align-self: flex-start;
+    width: 40px;
+    min-height: 36px;
+    padding: 0;
+  }
+  @media (max-width: 800px) {
+    nav {
+      position: absolute;
+      inset: 0 auto 0 0;
+      z-index: 5;
+      width: 48px;
+      min-width: 0;
+      padding: 8px 4px;
+    }
+    nav.open {
+      width: 280px;
+      border-right: 1px solid var(--stroke-divider);
+      border-radius: 0 var(--radius-overlay) var(--radius-overlay) 0;
+      background: var(--delia-surface);
+      box-shadow: 0 8px 16px rgb(0 0 0 / 0.14);
+    }
+    main {
+      margin-left: 48px;
+    }
+    /* The names stay in the page, for a screen reader, past the strip's edge. */
+    nav:not(.open) .items > a {
+      padding: 0 12px;
+      overflow: hidden;
+    }
+    nav:not(.open) > .recording {
+      margin-inline: 0;
+      padding-inline: 16px;
+      gap: 16px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    nav:not(.open) :is(.collections, .activity, .error) {
+      display: none;
+    }
+  }
   /* In a Windows contrast theme the indicator and the page's edge take the system colours. */
   @media (forced-colors: active) {
-    nav:has(> a[aria-current="page"])::after,
+    .items:has(> a[aria-current="page"])::after,
     .collections a[aria-current="page"]::before {
       background: Highlight;
     }

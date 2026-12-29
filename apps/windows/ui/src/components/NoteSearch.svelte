@@ -57,7 +57,10 @@
     void listKey;
     void saved;
     const mine = ++searches;
-    if (!active(now) || tooLong(now.query)) {
+    if (tooLong(now.query)) {
+      return; // not run: the rows stay as the last search left them
+    }
+    if (!active(now)) {
       hits = null;
       return;
     }

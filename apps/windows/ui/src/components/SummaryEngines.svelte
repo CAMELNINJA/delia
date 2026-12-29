@@ -1,6 +1,7 @@
 <script lang="ts" module>
-  // R13: the check under way and how the last one ended, also for a page opened again meanwhile.
-  const check = $state<{ running: boolean; answer: string | null; error: string | null }>({
+  // R13: the check under way, the engine it asked, and how the last one ended, also for a page opened again meanwhile.
+  const check = $state<{ engine: string | null; running: boolean; answer: string | null; error: string | null }>({
+    engine: null,
     running: false,
     answer: null,
     error: null,
@@ -34,9 +35,26 @@
   let busy = $state(false);
 
   const chosen = $derived<EngineView | undefined>(view?.engines.find((e) => e.id === view?.chosen));
+  // A check can end once another engine is chosen: what it said shows only with the engine it asked.
+  const checked = $derived(check.engine === view?.chosen);
   // R25: the switch's sentence names the host of the address shown, which the switch saves first.
   // R25: where ready calls go without a click is the saved address's host; one typed and not saved is named as such.
   const destination = $derived(chosen ? autoDestination(chosen, baseUrl) : { sends: null, unsaved: null });
+
+  // The address, model and key: open by themselves while the engine cannot be asked without one of them, and folded
+  // only by the user, so a save never hides the button that has the focus.
+  let fields = $state(false);
+  // By the engine's id, so a read that changes nothing never opens what the user folded.
+  const lacking = $derived(
+    chosen && ((chosen.keyNeeded && !chosen.keySaved) || chosen.baseUrl === "" || (view?.autoPaused ?? null) !== null)
+      ? chosen.id
+      : null,
+  );
+  $effect(() => {
+    if (lacking !== null) {
+      fields = true;
+    }
+  });
 
   // The first read and each action's read can overlap; only the latest one is shown.
   const read = latestRead(() => invoke<EnginesView>("summary_engines"));
@@ -146,6 +164,7 @@
       return;
     }
     void act(async () => {
+      check.engine = engine.id;
       check.running = true;
       try {
         await saveShown(engine);
@@ -169,20 +188,34 @@
 
 <p class="detail">{S.summarySettingsDetail()}</p>
 {#if view !== null}
-  <label class="field">
-    {S.summaryEngine()}
-    <select
-      value={view.chosen ?? ""}
-      onkeydown={openOnKey}
-      onchange={(event) => choose(event.currentTarget)}
-      aria-disabled={busy}
-    >
-      <option value="">{S.summaryEngineNone()}</option>
-      {#each view.engines as engine (engine.id)}
-        <option value={engine.id}>{engineName(engine.id)}</option>
-      {/each}
-    </select>
-  </label>
+  <div class="setting">
+    <label for="summary-engine">{S.summaryEngine()}</label>
+    <span class="controls">
+      <select
+        id="summary-engine"
+        value={view.chosen ?? ""}
+        onkeydown={openOnKey}
+        onchange={(event) => choose(event.currentTarget)}
+        aria-disabled={busy}
+      >
+        <option value="">{S.summaryEngineNone()}</option>
+        {#each view.engines as engine (engine.id)}
+          <option value={engine.id}>{engineName(engine.id)}</option>
+        {/each}
+      </select>
+      {#if chosen}
+        {@const engine = chosen}
+        <button type="button" onclick={() => runCheck(engine)} aria-disabled={busy || check.running}>{S.summaryCheck()}</button>
+      {/if}
+    </span>
+  </div>
+  <!-- R13: a check can take minutes, as a server or this PC loads its model. -->
+  {#if check.running && checked}
+    <p class="detail" role="status">{S.summaryChecking()}</p>
+  {/if}
+  {#if check.answer !== null && checked}
+    <p class="detail" role="status">{S.summaryCheckOk(check.answer)}</p>
+  {/if}
   {#if chosen}
     {@const engine = chosen}
     {@const sends = destination.sends}
@@ -198,35 +231,36 @@
       {/if}
     {/if}
     {#if !engine.onThisPc}
-    <label class="field">
-      {S.summaryBaseUrl()}
-      <input type="url" bind:value={baseUrl} readonly={busy} spellcheck="false" autocomplete="off" />
-    </label>
-    <label class="field">
-      {S.summaryModel()}
-      <input type="text" bind:value={model} readonly={busy} spellcheck="false" autocomplete="off" />
-    </label>
-    <button type="button" onclick={() => saveEngine(engine.id)} aria-disabled={busy}>{S.summarySave()}</button>
-    {#if engine.endpoint}
-      <p class="detail">{S.summaryEndpoint(engine.endpoint)}</p>
-    {/if}
-    <label class="field">
-      {S.summaryKey()}
-      <input type="password" bind:value={key} readonly={busy} spellcheck="false" autocomplete="off" />
-    </label>
-    <p class="detail">{engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()}</p>
-    {/if}
-    <div class="row">
-      {#if !engine.onThisPc}
-        <button type="button" onclick={() => saveKey(engine)} aria-disabled={busy || key.trim() === ""}>
-          {S.summaryKeySave()}
-        </button>
-        {#if engine.keySaved}
-          <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
+      <!-- What is set once, folded. -->
+      <details bind:open={fields}>
+        <summary>{S.summaryEngineDetails()}</summary>
+        <label class="field">
+          {S.summaryBaseUrl()}
+          <input type="url" bind:value={baseUrl} readonly={busy} spellcheck="false" autocomplete="off" />
+        </label>
+        <label class="field">
+          {S.summaryModel()}
+          <input type="text" bind:value={model} readonly={busy} spellcheck="false" autocomplete="off" />
+        </label>
+        <button type="button" onclick={() => saveEngine(engine.id)} aria-disabled={busy}>{S.summarySave()}</button>
+        {#if engine.endpoint}
+          <p class="detail">{S.summaryEndpoint(engine.endpoint)}</p>
         {/if}
-      {/if}
-      <button type="button" onclick={() => runCheck(engine)} aria-disabled={busy || check.running}>{S.summaryCheck()}</button>
-    </div>
+        <label class="field">
+          {S.summaryKey()}
+          <input type="password" bind:value={key} readonly={busy} spellcheck="false" autocomplete="off" />
+        </label>
+        <p class="detail">{engine.keySaved ? S.summaryKeySaved() : S.summaryKeyNone()}</p>
+        <div class="row">
+          <button type="button" onclick={() => saveKey(engine)} aria-disabled={busy || key.trim() === ""}>
+            {S.summaryKeySave()}
+          </button>
+          {#if engine.keySaved}
+            <button type="button" onclick={() => removeKey(engine.id)} aria-disabled={busy}>{S.summaryKeyRemove()}</button>
+          {/if}
+        </div>
+      </details>
+    {/if}
     <label>
       <input
         type="checkbox"
@@ -243,15 +277,8 @@
     {/if}
   {/if}
 {/if}
-<!-- R13: a check can take minutes, as a server or this PC loads its model. -->
-{#if check.running}
-  <p class="detail" role="status">{S.summaryChecking()}</p>
-{/if}
-{#if check.answer !== null}
-  <p class="detail" role="status">{S.summaryCheckOk(check.answer)}</p>
-{/if}
-{#if check.error ?? error}
-  <p class="error" role="alert">{check.error ?? error}</p>
+{#if (checked ? check.error : null) ?? error}
+  <p class="error" role="alert">{(checked ? check.error : null) ?? error}</p>
 {/if}
 
 <style>

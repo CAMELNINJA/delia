@@ -66,37 +66,40 @@
 <h3>{S.settingsWebhook()}</h3>
 <p class="detail">{S.settingsWebhookDetail()}</p>
 {#if view !== null}
-  <p class="detail">{view.host === null ? S.settingsWebhookNone() : S.settingsWebhookSaved(view.host)}</p>
-  <label class="field">
-    {S.settingsWebhookUrl()}
-    <input type="password" bind:value={url} readonly={busy} spellcheck="false" autocomplete="off" />
-  </label>
-  <label class="field">
-    {S.settingsWebhookFormat()}
-    <select bind:value={format} aria-disabled={busy}>
-      <option value="json">{S.settingsWebhookJson()}</option>
-      <option value="slack">{S.settingsWebhookSlack()}</option>
-    </select>
-  </label>
-  <div class="row">
-    <button type="button" onclick={save} aria-disabled={busy}>{S.settingsWebhookSave()}</button>
-    {#if view.host !== null}
-      <button
-        type="button"
-        onclick={() => {
-          if (!unsaved) {
-            void act(() => invoke("webhook_test"), S.settingsWebhookTested());
-          }
-        }}
-        aria-disabled={busy || unsaved}
-      >
-        {S.settingsWebhookTest()}
-      </button>
-      <button type="button" onclick={() => act(() => invoke("webhook_clear"))} aria-disabled={busy}>
-        {S.settingsWebhookRemove()}
-      </button>
-    {/if}
-  </div>
+  <!-- Its fields stay folded under what is saved until the user opens them. -->
+  <details>
+    <summary>{view.host === null ? S.settingsWebhookNone() : S.settingsWebhookSaved(view.host)}</summary>
+    <label class="field">
+      {S.settingsWebhookUrl()}
+      <input type="password" bind:value={url} readonly={busy} spellcheck="false" autocomplete="off" />
+    </label>
+    <label class="field">
+      {S.settingsWebhookFormat()}
+      <select bind:value={format} disabled={busy}>
+        <option value="json">{S.settingsWebhookJson()}</option>
+        <option value="slack">{S.settingsWebhookSlack()}</option>
+      </select>
+    </label>
+    <div class="row">
+      <button type="button" onclick={save} aria-disabled={busy}>{S.settingsWebhookSave()}</button>
+      {#if view.host !== null}
+        <button
+          type="button"
+          onclick={() => {
+            if (!unsaved) {
+              void act(() => invoke("webhook_test"), S.settingsWebhookTested());
+            }
+          }}
+          aria-disabled={busy || unsaved}
+        >
+          {S.settingsWebhookTest()}
+        </button>
+        <button type="button" onclick={() => act(() => invoke("webhook_clear"))} aria-disabled={busy}>
+          {S.settingsWebhookRemove()}
+        </button>
+      {/if}
+    </div>
+  </details>
 {/if}
 {#if done}
   <p class="detail" role="status">{done}</p>

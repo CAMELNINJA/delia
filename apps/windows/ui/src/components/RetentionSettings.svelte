@@ -102,7 +102,7 @@
   {@const current = view}
   {@const budget = current.unlimited ? UNLIMITED : current.budgetGb === null ? "" : String(current.budgetGb)}
   {@const days = current.keepDays === null ? "" : String(current.keepDays)}
-  <label class="field">
+  <label class="setting">
     {S.settingsRetentionBudget()}
     <select
       value={budget}
@@ -119,7 +119,7 @@
       <option value={UNLIMITED}>{S.settingsAudioBudgetUnlimited()}</option>
     </select>
   </label>
-  <label class="field">
+  <label class="setting">
     {S.settingsRetentionDays()}
     <select
       value={days}
@@ -135,19 +135,21 @@
   </label>
 {/if}
 {#if copy !== null}
-  <div class="copy">
+  <div class="setting">
     <span>{S.settingsAudioCopy()}</span>
-    {#if copy.folder !== null}
-      <span class="folder" title={copy.path ?? undefined}>{copy.folder}</span>
-    {/if}
-    <button type="button" onclick={() => changeCopy("audio_copy_choose")} aria-disabled={copying}>
-      {S.settingsAudioCopyChoose()}
-    </button>
-    {#if copy.folder !== null}
-      <button type="button" onclick={() => changeCopy("audio_copy_clear")} aria-disabled={copying}>
-        {S.settingsAudioCopyClear()}
+    <span class="copy">
+      {#if copy.folder !== null}
+        <span class="folder" title={copy.path ?? undefined}>{copy.folder}</span>
+      {/if}
+      <button type="button" onclick={() => changeCopy("audio_copy_choose")} aria-disabled={copying}>
+        {S.settingsAudioCopyChoose()}
       </button>
-    {/if}
+      {#if copy.folder !== null}
+        <button type="button" onclick={() => changeCopy("audio_copy_clear")} aria-disabled={copying}>
+          {S.settingsAudioCopyClear()}
+        </button>
+      {/if}
+    </span>
   </div>
 {/if}
 {#if error}
@@ -155,13 +157,6 @@
 {/if}
 
 <style>
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin: 8px 0;
-    max-width: 320px;
-  }
   .detail {
     color: var(--delia-muted);
   }
@@ -170,7 +165,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin: 8px 0;
   }
   .folder {
     font-weight: 600;

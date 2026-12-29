@@ -23,6 +23,8 @@
   let rows = $state<AppRow[]>([]);
   let error = $state<string | null>(null);
   let savingAccess = $state(0);
+  // Whether `on` is what the last read or save said: after one that failed the page names no state.
+  let known = $state(false);
 
   // Saved in the order clicked, as the other switches are; the switch then shows what is saved.
   const saved = pillSwitch(
@@ -32,8 +34,14 @@
       return view.on;
     },
     (next) => invoke("mcp_set", { on: next }),
-    (next) => (on = next),
-    (e) => (error = e),
+    (next) => {
+      on = next;
+      known = true;
+    },
+    (e) => {
+      error = e;
+      known = false;
+    },
   );
 
   async function saveAccess(next: boolean) {
@@ -102,13 +110,16 @@
   />
   {S.mcpSwitch()}
 </label>
-{#if on !== null && savingAccess === 0 && error === null}
+{#if known && savingAccess === 0}
   <p class="access-status" role="status">{on ? S.mcpAccessOn() : S.mcpAccessOff()}</p>
 {/if}
 <p class="detail" id="mcp-detail">{S.mcpReadOnlyScope()}</p>
 <p class="detail">{S.mcpRevokeDetail()}</p>
-<p class="detail">{S.mcpSetupEnablesAccess()}</p>
 <p class="warning">{S.mcpProvider()}</p>
+{#if on !== true}
+  <!-- Right above the buttons that do it, and named by each. -->
+  <p class="detail" id="mcp-enables">{S.mcpSetupEnablesAccess()}</p>
+{/if}
 <ul class="apps">
   {#each rows as row (row.id)}
     {@const name = appName(row.id)}
@@ -126,11 +137,17 @@
           <button
             type="button"
             aria-label={S.mcpConnectLabel(name)}
+            aria-describedby={on === true ? undefined : "mcp-enables"}
             aria-disabled={running[row.id] === true}
             onclick={() => connect(row, false)}>{S.mcpConnect()}</button
           >
         {/if}
-        <button type="button" aria-label={S.mcpCopyLabel(name)} onclick={() => copy(row)}>{S.mcpCopy()}</button>
+        <button
+          type="button"
+          aria-label={S.mcpCopyLabel(name)}
+          aria-describedby={on === true ? undefined : "mcp-enables"}
+          onclick={() => copy(row)}>{S.mcpCopy()}</button
+        >
       </div>
       {#if line}
         <p class="line" role="status">

@@ -90,6 +90,15 @@
     display: flex;
     gap: 8px;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
+  }
+  /* As wide as the collection it names, never as the longest one listed. */
+  select {
+    field-sizing: content;
+    min-width: 0;
+    max-width: min(100%, 16rem);
+    text-overflow: ellipsis;
   }
   /* Named as People is, in Body Strong. */
   .label {

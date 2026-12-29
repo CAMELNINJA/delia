@@ -315,7 +315,7 @@
           {#if host !== null}
             <label>
               {S.summaryTemplate()}
-              <select bind:value={template} onchange={() => (chosen = true)} aria-disabled={view.running !== null}>
+              <select bind:value={template} onchange={() => (chosen = true)} disabled={view.running !== null}>
                 {#each TEMPLATES as t (t)}
                   <option value={t}>{templateName(t)}</option>
                 {/each}
@@ -326,7 +326,7 @@
             </label>
             <label>
               {S.summaryLanguage()}
-              <select bind:value={language} aria-disabled={view.running !== null}>
+              <select bind:value={language} disabled={view.running !== null}>
                 <option value="">{S.summaryLanguageCall()}</option>
                 <option value="en" lang="en">{S.settingsLanguageEnglish()}</option>
                 <option value="ru" lang="ru">{S.settingsLanguageRussian()}</option>
@@ -359,26 +359,30 @@
               {view.summary ? S.summaryRewrite() : S.summaryWrite()}
             </button>
           {/if}
-          <!-- The follow-ups and Suggest speaker names in the same quiet row, under the summary. -->
-          {#if sendable}
-            {#each FOLLOW_UPS as kind (kind)}
-              <button
-                type="button"
-                onclick={() => start("notes_follow_up", { kind, language: language || null })}
-                aria-disabled={view.running !== null || starting}
-              >
-                {followUpName(kind)}
-              </button>
-            {/each}
-            {#if nameable}
-              <button
-                type="button"
-                onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP, language: null })}
-                aria-disabled={view.running !== null || starting}
-              >
-                {S.summarySpeakers()}
-              </button>
-            {/if}
+        </div>
+      {/if}
+      <!-- The follow-ups and Suggest speaker names in a quieter row of their own. -->
+      {#if sendable}
+        <div class="row more">
+          {#each FOLLOW_UPS as kind (kind)}
+            <button
+              type="button"
+              class="subtle"
+              onclick={() => start("notes_follow_up", { kind, language: language || null })}
+              aria-disabled={view.running !== null || starting}
+            >
+              {followUpName(kind)}
+            </button>
+          {/each}
+          {#if nameable}
+            <button
+              type="button"
+              class="subtle"
+              onclick={() => start("notes_follow_up", { kind: SPEAKERS_FOLLOW_UP, language: null })}
+              aria-disabled={view.running !== null || starting}
+            >
+              {S.summarySpeakers()}
+            </button>
           {/if}
         </div>
       {/if}
@@ -446,6 +450,11 @@
     gap: 8px;
     flex-wrap: wrap;
     margin: 8px 0;
+  }
+  /* A subtle button's text where the page's starts. */
+  .more {
+    gap: 4px;
+    margin-left: -12px;
   }
   .answer {
     margin: 12px 0;

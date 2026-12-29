@@ -704,6 +704,14 @@
       "ru": "Речь не распознана.",
       "es": "No se escuchó ninguna voz."
     },
+    "notes.only-fillers": {
+      "en": "Only filler words were said, and Settings hides them.",
+      "ru": "Прозвучали только слова-паразиты, а в настройках они скрыты.",
+      "es": "Solo se dijeron muletillas, y Configuración las oculta.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "notes.jump-to-live": {
       "en": "Jump to live",
       "ru": "К последним строкам",
@@ -1209,6 +1217,30 @@
       "en": "After an update Delia tells you what changed. You can read it again in Settings, under What's new.",
       "ru": "После обновления Delia рассказывает, что изменилось. Прочитать ещё раз можно в Настройках, в разделе «Что нового».",
       "es": "Después de una actualización, Delia te cuenta qué ha cambiado. Puedes volver a leerlo en Configuración, en Novedades.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.simpler-window": {
+      "en": "The window is simpler: Settings is a list of short rows, a call's buttons stand beside its date, and the microphone is beside Record.",
+      "ru": "Окно стало проще: Настройки собраны в короткие строки, кнопки звонка стоят рядом с его датой, а микрофон — рядом с кнопкой записи.",
+      "es": "La ventana es más sencilla: Configuración es una lista de filas cortas, los botones de una llamada están junto a su fecha y el micrófono, junto a Grabar.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.narrow-window": {
+      "en": "In a narrow window the sidebar folds into a strip of icons, so your notes get the room.",
+      "ru": "В узком окне боковая панель сворачивается в полоску значков, и заметкам достаётся больше места.",
+      "es": "En una ventana estrecha, la barra lateral se pliega en una tira de iconos y tus notas ganan espacio.",
+      "platforms": [
+        "windows"
+      ]
+    },
+    "changes.arrow-keys": {
+      "en": "Click a meeting's title to open its note, and move through your calls and the calendar with the arrow keys.",
+      "ru": "Нажмите на название встречи, чтобы открыть её заметку. По звонкам и календарю можно ходить стрелками.",
+      "es": "Haz clic en el título de una reunión para abrir su nota y recorre tus llamadas y el calendario con las flechas.",
       "platforms": [
         "windows"
       ]
@@ -2851,6 +2883,14 @@
         "mac"
       ]
     },
+    "ask.answered": {
+      "en": "The answer is ready.",
+      "ru": "Ответ готов.",
+      "es": "La respuesta está lista.",
+      "platforms": [
+        "windows"
+      ]
+    },
     "ask.error.blank": {
       "en": "Type a question first.",
       "ru": "Сначала введите вопрос.",
@@ -4449,9 +4489,9 @@
       ]
     },
     "summary.auto.unsaved": {
-      "en": "{1} is not saved yet, so calls still go to {0} until you click Save.",
-      "ru": "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить».",
-      "es": "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar.",
+      "en": "{1} is not saved yet, so calls still go to {0} until you click Save, Save key or Check.",
+      "ru": "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить», «Сохранить ключ» или «Проверить».",
+      "es": "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar, Guardar clave o Comprobar.",
       "platforms": [
         "windows"
       ]
@@ -4543,6 +4583,14 @@
       "platforms": [
         "windows"
       ]
+    },
+    "summary.engine.details": {
+      "platforms": [
+        "windows"
+      ],
+      "en": "Address, model and key",
+      "ru": "Адрес, модель и ключ",
+      "es": "Dirección, modelo y clave"
     },
     "summary.engine.anthropic": {
       "en": "Claude (Anthropic)",
@@ -6079,14 +6127,6 @@
       "platforms": [
         "windows",
         "mac"
-      ]
-    },
-    "summary.templates.built-in": {
-      "en": "Built in",
-      "ru": "Встроенный",
-      "es": "Integrada",
-      "platforms": [
-        "windows"
       ]
     },
     "summary.templates.built-in-mac": {

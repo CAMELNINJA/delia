@@ -23,6 +23,7 @@
   let {
     detail,
     playable,
+    clippable,
     hideFillers,
     editable,
     heard,
@@ -41,6 +42,8 @@
   }: {
     detail: NoteFile;
     playable: boolean;
+    /** Playback R4: whether its audio is kept, which Save clip reads by itself, also when the player cannot play it. */
+    clippable: boolean;
     hideFillers: boolean;
     editable: boolean;
     heard: { note: string; line: string | null } | null;
@@ -348,8 +351,8 @@
     {/if}
   </div>
 {/if}
-{#if detail.lines.length === 0 && detail.status === "ready"}
-  <p class="empty">{S.notesNoSpeech()}</p>
+{#if turns.length === 0 && detail.status === "ready"}
+  <p class="empty">{detail.lines.length === 0 ? S.notesNoSpeech() : S.notesOnlyFillers()}</p>
 {:else}
   <!-- R34, R35: a new list when the note stops recording, so the final transcript is never announced; note R19,
        R20: and for each note, so a name or words still being typed end in the note they were typed in. While the find
@@ -411,7 +414,7 @@
                         type="button"
                         class="mark"
                         aria-pressed={starred}
-                        aria-label={starred ? S.notesUnhighlight() : S.notesHighlight()}
+                        aria-label={`${starred ? S.notesUnhighlight() : S.notesHighlight()}, ${clock(line.startMs)}`}
                         title={starred ? S.notesUnhighlight() : S.notesHighlight()}
                         onclick={() => star(line, starred)}
                         ><span aria-hidden="true">{starred ? "\uE735" : "\uE734"}</span></button
@@ -442,18 +445,18 @@
       onshow={showLine}
       {onmark}
     />
-    {#if marks.view.newer && marks.note === detail.id}
-      <p class="error" role="alert">{S.marksErrorNewer()}</p>
-    {/if}
-    {#if markError !== null && markError.note === detail.id}
-      <p class="error" role="alert">{markError.text}</p>
-    {/if}
   {/if}
   {#if jumpToLive(detail, following)}
     <button type="button" class="jump" onclick={tolive}>{S.notesJumpToLive()}</button>
   {/if}
 {/if}
-{#if playable}
+{#if marks.view.newer && marks.note === detail.id}
+  <p class="error" role="alert">{S.marksErrorNewer()}</p>
+{/if}
+{#if markError !== null && markError.note === detail.id}
+  <p class="error" role="alert">{markError.text}</p>
+{/if}
+{#if clippable}
   <div class="clip">
     <button type="button" onclick={() => saveClip(detail.id)} aria-disabled={pending}>{S.playbackClip()}</button>
     {#if clip !== null && clip.id === detail.id}
@@ -545,10 +548,10 @@
     align-items: baseline;
   }
   /* A name keeps its width beside a long turn, and names a column as wide as the longest, so the words line up; one
-     too long for the column wraps in it. */
+     too long for the column wraps in it. The 2ch are what a semibold name of wide letters takes over its count. */
   .lines li > :global(.speaker) {
     flex: none;
-    min-width: min(var(--name), 14rem, 30cqi);
+    min-width: min(var(--name) + 2ch, 14rem, 30cqi);
     max-width: min(14rem, 30cqi);
     font-weight: 600;
     text-align: left;
@@ -617,7 +620,7 @@
     background: color-mix(in srgb, var(--delia-peach) 16%, transparent);
   }
   .line.heard {
-    background: var(--delia-surface);
+    background: color-mix(in srgb, var(--delia-coral) 28%, transparent);
   }
   .line.marked {
     outline: 2px solid var(--delia-accent);
@@ -630,6 +633,12 @@
     background: none;
     color: var(--delia-accent);
     font: 14px/20px "Segoe Fluent Icons", "Segoe MDL2 Assets", "Delia Fluent Icons";
+  }
+  /* A contrast theme takes every fill away. */
+  @media (forced-colors: active) {
+    .line.heard {
+      outline: 2px solid Highlight;
+    }
   }
   .clip {
     display: flex;

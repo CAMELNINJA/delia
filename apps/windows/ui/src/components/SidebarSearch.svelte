@@ -228,8 +228,8 @@
     padding-left: 34px;
   }
   /* A flyout: the surface, a hairline and a shadow, at least wide enough for a title beside the narrow pane. It starts
-     89 px down the window, under the pane's padding, the app's name and the focused box, and ends 16 px above its
-     bottom at most, its options scrolling past that. */
+     at most 89 px down the window, under the pane's padding, its button in a narrow window and the focused box, and ends
+     16 px above its bottom at most, its options scrolling past that. */
   .flyout {
     display: flex;
     flex-direction: column;
