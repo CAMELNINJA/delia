@@ -32,7 +32,7 @@
   // made in when Windows changes it.
   const time = $derived.by(() => {
     void now;
-    return new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
+    return new Intl.DateTimeFormat(windowDateLocale(), { hour: "numeric", minute: "2-digit" });
   });
 
   // A change's read and the first read can overlap; only the latest one is shown.
@@ -141,6 +141,7 @@
             </div>
             <button
               type="button"
+              class="subtle"
               onclick={() => (briefing = briefing === meeting.id ? null : meeting.id)}
               aria-expanded={briefing === meeting.id}
               aria-label={S.briefLabel(meeting.title)}
@@ -181,18 +182,20 @@
   }
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
     padding: 8px 0;
     border-bottom: 1px solid var(--delia-surface);
   }
   .text {
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
   }
   .when {
     display: flex;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 0 8px;
     font-variant-numeric: tabular-nums;
   }
   .now {

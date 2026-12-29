@@ -61,33 +61,35 @@
   <h3>{S.summaryLocalTitle()}</h3>
 {/if}
 {#if view !== null}
-  <p class="detail" role="status">{view.sentence}</p>
+  <div class:setting={!compact}>
+    <p class="detail" role="status">{view.sentence}</p>
+    {#if view.download || view.anyway !== null || (!compact && (view.remove || view.offer !== null))}
+      <div class="controls">
+        {#if view.offer !== null && !compact}
+          <button type="button" class="primary" onclick={() => act("summary_local_use")} aria-disabled={busy}>
+            {view.offer === "use" ? S.summaryLocalUse() : S.summaryLocalDownloadAndUse()}
+          </button>
+        {/if}
+        {#if view.anyway !== null}
+          <button type="button" onclick={() => act("summary_local_download", { anyway: true })} aria-disabled={busy}>
+            {S.summaryLocalAnyway(view.anyway)}
+          </button>
+        {/if}
+        {#if view.download}
+          <button type="button" onclick={() => act("summary_local_download", { anyway: false })} aria-disabled={busy}>
+            {S.summaryLocalDownload()}
+          </button>
+        {/if}
+        {#if view.remove && !compact}
+          <button type="button" onclick={() => act("summary_local_remove")} aria-disabled={busy}>
+            {S.summaryLocalRemove()}
+          </button>
+        {/if}
+      </div>
+    {/if}
+  </div>
   {#if view.percent !== null}
     <progress max="100" value={view.percent} aria-label={S.summaryLocalTitle()}></progress>
-  {/if}
-  {#if view.download || view.anyway !== null || (!compact && (view.remove || view.offer !== null))}
-    <div class="row">
-      {#if view.offer !== null && !compact}
-        <button type="button" class="primary" onclick={() => act("summary_local_use")} aria-disabled={busy}>
-          {view.offer === "use" ? S.summaryLocalUse() : S.summaryLocalDownloadAndUse()}
-        </button>
-      {/if}
-      {#if view.anyway !== null}
-        <button type="button" onclick={() => act("summary_local_download", { anyway: true })} aria-disabled={busy}>
-          {S.summaryLocalAnyway(view.anyway)}
-        </button>
-      {/if}
-      {#if view.download}
-        <button type="button" onclick={() => act("summary_local_download", { anyway: false })} aria-disabled={busy}>
-          {S.summaryLocalDownload()}
-        </button>
-      {/if}
-      {#if view.remove && !compact}
-        <button type="button" onclick={() => act("summary_local_remove")} aria-disabled={busy}>
-          {S.summaryLocalRemove()}
-        </button>
-      {/if}
-    </div>
   {/if}
 {/if}
 {#if error}
@@ -95,11 +97,10 @@
 {/if}
 
 <style>
-  .row {
+  .controls {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
-    margin: 8px 0;
   }
   .detail {
     color: var(--delia-muted);

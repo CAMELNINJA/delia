@@ -130,6 +130,9 @@
     list-style: none;
     padding-left: 4px;
   }
+  .tasks > :global(li + li) {
+    margin-top: 6px;
+  }
   .tasks input {
     margin-right: 8px;
   }

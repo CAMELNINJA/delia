@@ -585,6 +585,12 @@ export const S = {
     const es = "No se escuchó ninguna voz.";
     return pick(en, ru, es);
   },
+  notesOnlyFillers(): string {
+    const en = "Only filler words were said, and Settings hides them.";
+    const ru = "Прозвучали только слова-паразиты, а в настройках они скрыты.";
+    const es = "Solo se dijeron muletillas, y Configuración las oculta.";
+    return pick(en, ru, es);
+  },
   notesJumpToLive(): string {
     const en = "Jump to live";
     const ru = "К последним строкам";
@@ -891,6 +897,24 @@ export const S = {
     const en = "After an update Delia tells you what changed. You can read it again in Settings, under What's new.";
     const ru = "После обновления Delia рассказывает, что изменилось. Прочитать ещё раз можно в Настройках, в разделе «Что нового».";
     const es = "Después de una actualización, Delia te cuenta qué ha cambiado. Puedes volver a leerlo en Configuración, en Novedades.";
+    return pick(en, ru, es);
+  },
+  changesSimplerWindow(): string {
+    const en = "The window is simpler: Settings is a list of short rows, a call's buttons stand beside its date, and the microphone is beside Record.";
+    const ru = "Окно стало проще: Настройки собраны в короткие строки, кнопки звонка стоят рядом с его датой, а микрофон — рядом с кнопкой записи.";
+    const es = "La ventana es más sencilla: Configuración es una lista de filas cortas, los botones de una llamada están junto a su fecha y el micrófono, junto a Grabar.";
+    return pick(en, ru, es);
+  },
+  changesNarrowWindow(): string {
+    const en = "In a narrow window the sidebar folds into a strip of icons, so your notes get the room.";
+    const ru = "В узком окне боковая панель сворачивается в полоску значков, и заметкам достаётся больше места.";
+    const es = "En una ventana estrecha, la barra lateral se pliega en una tira de iconos y tus notas ganan espacio.";
+    return pick(en, ru, es);
+  },
+  changesArrowKeys(): string {
+    const en = "Click a meeting's title to open its note, and move through your calls and the calendar with the arrow keys.";
+    const ru = "Нажмите на название встречи, чтобы открыть её заметку. По звонкам и календарю можно ходить стрелками.";
+    const es = "Haz clic en el título de una reunión para abrir su nota y recorre tus llamadas y el calendario con las flechas.";
     return pick(en, ru, es);
   },
   changesClaudeRequest(): string {
@@ -1718,6 +1742,12 @@ export const S = {
     const es = "Copiado";
     return pick(en, ru, es);
   },
+  askAnswered(): string {
+    const en = "The answer is ready.";
+    const ru = "Ответ готов.";
+    const es = "La respuesta está lista.";
+    return pick(en, ru, es);
+  },
   askErrorBlank(): string {
     const en = "Type a question first.";
     const ru = "Сначала введите вопрос.";
@@ -2309,9 +2339,9 @@ export const S = {
     return fill(pick(en, ru, es), [a0]);
   },
   summaryAutoUnsaved(a0: string, a1: string): string {
-    const en = "{1} is not saved yet, so calls still go to {0} until you click Save.";
-    const ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить».";
-    const es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar.";
+    const en = "{1} is not saved yet, so calls still go to {0} until you click Save, Save key or Check.";
+    const ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить», «Сохранить ключ» или «Проверить».";
+    const es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar, Guardar clave o Comprobar.";
     return fill(pick(en, ru, es), [a0, a1]);
   },
   summaryAutoPaused(a0: string): string {
@@ -2330,6 +2360,12 @@ export const S = {
     const en = "None";
     const ru = "Не выбран";
     const es = "Ninguno";
+    return pick(en, ru, es);
+  },
+  summaryEngineDetails(): string {
+    const en = "Address, model and key";
+    const ru = "Адрес, модель и ключ";
+    const es = "Dirección, modelo y clave";
     return pick(en, ru, es);
   },
   summaryEngineAnthropic(): string {
@@ -3126,12 +3162,6 @@ export const S = {
     const en = "Templates";
     const ru = "Шаблоны";
     const es = "Plantillas";
-    return pick(en, ru, es);
-  },
-  summaryTemplatesBuiltIn(): string {
-    const en = "Built in";
-    const ru = "Встроенный";
-    const es = "Integrada";
     return pick(en, ru, es);
   },
   summaryTemplatesNone(): string {

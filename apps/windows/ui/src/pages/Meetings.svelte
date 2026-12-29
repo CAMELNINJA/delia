@@ -21,6 +21,7 @@
     homeLists,
     keptRead,
     meetingDays,
+    dayAfterKey,
     monthDays,
     monthRange,
     nextChange,
@@ -105,7 +106,7 @@
   // made in when Windows changes it.
   const time = $derived.by(() => {
     void now;
-    return new Intl.DateTimeFormat(windowDateLocale(), { hour: "2-digit", minute: "2-digit" });
+    return new Intl.DateTimeFormat(windowDateLocale(), { hour: "numeric", minute: "2-digit" });
   });
 
   const firstDay = $derived(weekStart(windowDateLocale()));
@@ -156,6 +157,22 @@
       rows?.scrollTo({ top: 0 });
       rows?.scrollIntoView({ block: "nearest" });
     });
+  }
+
+  // The month is one Tab stop, as Windows' calendar is: the day the focus was on last, else the one picked, else today,
+  // else the month's first.
+  let focusedDay = $state<string | null>(null);
+  const tabStop = $derived([focusedDay, picked, today].find((day) => day?.startsWith(month)) ?? `${month}-01`);
+  function dayKey(event: KeyboardEvent, day: string) {
+    const to = event.ctrlKey || event.altKey || event.shiftKey || event.metaKey ? null : dayAfterKey(day, event.key);
+    if (to === null) {
+      return;
+    }
+    event.preventDefault();
+    if (!to.startsWith(month)) {
+      show({ month: to.slice(0, 7), picked: null });
+    }
+    void tick().then(() => document.querySelector<HTMLElement>(`[data-day="${to}"]`)?.focus());
   }
 
   // The page's lease on its meetings in the shell while it shows: a read made under one that was closed keeps none.
@@ -356,25 +373,42 @@
               <span class="detail">{S.meetingsRecorded()}</span>
             {/if}
           </div>
-          <div class="title">{meeting.title}</div>
+          <div class="title">
+            {#if notes.length === 1}
+              <!-- Its one note opens from anywhere on the row's text, as a row of Home's Recent notes does. -->
+              <button
+                type="button"
+                class="open"
+                title={[S.islandOpen(), names.join(", ")].filter(Boolean).join("\n")}
+                aria-label={`${S.islandOpen()}: ${meeting.title}, ${startText(notes[0].startLocal, new Date(now))}`}
+                onclick={() => onopen(notes[0].id)}>{meeting.title}</button
+              >
+            {:else}
+              {meeting.title}
+            {/if}
+          </div>
           {#if names.length > 0}
             <div class="detail people" title={names.join(", ")}>{names.join(", ")}</div>
           {/if}
         </div>
-        {#each notes as note (note.id)}
-          {@const start = startText(note.startLocal, new Date(now))}
-          <button
-            type="button"
-            title={start}
-            aria-label={`${S.islandOpen()}: ${meeting.title}, ${start}`}
-            onclick={() => onopen(note.id)}
-          >
-            {S.islandOpen()}
-          </button>
-        {/each}
+        {#if notes.length > 1}
+          {#each notes as note (note.id)}
+            {@const start = startText(note.startLocal, new Date(now))}
+            <button
+              type="button"
+              class="subtle"
+              title={start}
+              aria-label={`${S.islandOpen()}: ${meeting.title}, ${start}`}
+              onclick={() => onopen(note.id)}
+            >
+              {S.islandOpen()}
+            </button>
+          {/each}
+        {/if}
         {#if notes.length > 0}
           <button
             type="button"
+            class="subtle"
             onclick={() => (editing = editing === meeting.id ? null : meeting.id)}
             aria-expanded={editing === meeting.id}
             aria-label={S.meetingsPeopleLabel(meeting.title)}
@@ -385,6 +419,7 @@
         {#if !meeting.call && meeting.endMs > now}
           <button
             type="button"
+            class="subtle"
             onclick={() => (briefing = briefing === meeting.id ? null : meeting.id)}
             aria-expanded={briefing === meeting.id}
             aria-label={S.briefLabel(meeting.title)}
@@ -426,7 +461,7 @@
 <div class="meetings" class:calendar>
   <div class="heading">
     <h1>{S.pageMeetings()}</h1>
-    <div class="views" role="group" aria-label={S.pageMeetings()}>
+    <div class="selector" role="group" aria-label={S.pageMeetings()}>
       <button type="button" aria-pressed={!calendar} onclick={() => showAs(false)}>{S.meetingsViewList()}</button>
       <button type="button" aria-pressed={calendar} onclick={() => showAs(true)}>{S.calendarHeading()}</button>
     </div>
@@ -501,6 +536,10 @@
             aria-pressed={day === picked}
             aria-current={day === today ? "date" : undefined}
             aria-label={[dayName(day), ...held.map((m) => `${time.format(m.startMs)} ${m.title}`)].join(", ")}
+            data-day={day}
+            tabindex={day === tabStop ? 0 : -1}
+            onfocus={() => (focusedDay = day)}
+            onkeydown={(event) => dayKey(event, day)}
             onclick={() => pick(day)}
           >
             <span class="number">{i + 1}</span>
@@ -565,14 +604,9 @@
   .heading h1 {
     margin: 0;
   }
-  .views,
   .steps {
     display: flex;
     gap: 4px;
-  }
-  .views [aria-pressed="true"] {
-    border-color: var(--accent-strong);
-    font-weight: 600;
   }
   .month {
     display: flex;
@@ -618,7 +652,6 @@
   }
   /* A contrast theme draws every button's edge in one colour. */
   @media (forced-colors: active) {
-    .views [aria-pressed="true"],
     .cell[aria-pressed="true"] {
       border-color: Highlight;
     }
@@ -704,10 +737,10 @@
     .grid {
       grid-auto-rows: minmax(0, 1fr);
     }
-    /* 3 px around the rows, so the scrolling never clips their focus ring. */
+    /* 8 px around the rows, so the scrolling never clips their fill and focus ring. */
     #meetings-picked {
-      margin: -3px;
-      padding: 3px;
+      margin: -8px;
+      padding: 8px;
       overflow-y: auto;
     }
     #meetings-picked .header {
@@ -719,6 +752,10 @@
     }
     #meetings-picked .text {
       flex-basis: 100%;
+    }
+    /* A subtle button's text where the row's starts. */
+    #meetings-picked .text + .subtle {
+      margin-left: -12px;
     }
   }
   .connect {
@@ -751,8 +788,38 @@
     border-bottom: 1px solid var(--delia-surface);
   }
   .text {
+    position: relative;
     flex: 1 1 200px;
     min-width: 0;
+  }
+  /* The title of a row with one note opens it: the row's text is its place, with a list item's subtle fill. */
+  .open {
+    min-height: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    font-weight: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .open::after {
+    content: "";
+    position: absolute;
+    inset: -6px -8px;
+    border-radius: var(--radius-control);
+  }
+  .open:hover::after {
+    background: var(--fill-subtle-hover);
+  }
+  .open:active::after {
+    background: var(--fill-subtle-pressed);
+  }
+  .open:focus-visible {
+    outline: none;
+  }
+  .open:focus-visible::after {
+    outline: 2px solid var(--focus-outer);
+    outline-offset: -2px;
   }
   .when {
     display: flex;

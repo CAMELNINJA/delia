@@ -42,7 +42,8 @@
   import { S } from "../lib/strings.ts";
   import MenuButton from "./MenuButton.svelte";
 
-  let { id }: { id: string } = $props();
+  // `gone`: the recording cannot be played, so nothing on the page offers to play from it.
+  let { id, gone = $bindable(false) }: { id: string; gone?: boolean } = $props();
 
   // Recording R31: Delete audio, in the player's More: the player stops and lets go first, so nothing reads the files
   // while they move, and takes them up again when nothing moved.
@@ -59,7 +60,6 @@
 
   let audio = $state<HTMLAudioElement | null>(null);
   let speed = $state(SPEEDS[0]);
-  let gone = $state(false);
 
   $effect(() => {
     player.attach(audio);

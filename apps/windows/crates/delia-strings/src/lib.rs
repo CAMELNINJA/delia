@@ -706,6 +706,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn notes_only_fillers() -> String {
+        let en = "Only filler words were said, and Settings hides them.";
+        let ru = "Прозвучали только слова-паразиты, а в настройках они скрыты.";
+        let es = "Solo se dijeron muletillas, y Configuración las oculta.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn notes_jump_to_live() -> String {
         let en = "Jump to live";
         let ru = "К последним строкам";
@@ -1060,6 +1067,27 @@ pub mod s {
         let en = "After an update Delia tells you what changed. You can read it again in Settings, under What's new.";
         let ru = "После обновления Delia рассказывает, что изменилось. Прочитать ещё раз можно в Настройках, в разделе «Что нового».";
         let es = "Después de una actualización, Delia te cuenta qué ha cambiado. Puedes volver a leerlo en Configuración, en Novedades.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_simpler_window() -> String {
+        let en = "The window is simpler: Settings is a list of short rows, a call's buttons stand beside its date, and the microphone is beside Record.";
+        let ru = "Окно стало проще: Настройки собраны в короткие строки, кнопки звонка стоят рядом с его датой, а микрофон — рядом с кнопкой записи.";
+        let es = "La ventana es más sencilla: Configuración es una lista de filas cortas, los botones de una llamada están junto a su fecha y el micrófono, junto a Grabar.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_narrow_window() -> String {
+        let en = "In a narrow window the sidebar folds into a strip of icons, so your notes get the room.";
+        let ru = "В узком окне боковая панель сворачивается в полоску значков, и заметкам достаётся больше места.";
+        let es = "En una ventana estrecha, la barra lateral se pliega en una tira de iconos y tus notas ganan espacio.";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn changes_arrow_keys() -> String {
+        let en = "Click a meeting's title to open its note, and move through your calls and the calendar with the arrow keys.";
+        let ru = "Нажмите на название встречи, чтобы открыть её заметку. По звонкам и календарю можно ходить стрелками.";
+        let es = "Haz clic en el título de una reunión para abrir su nota y recorre tus llamadas y el calendario con las flechas.";
         pick(en, ru, es).to_string()
     }
 
@@ -2022,6 +2050,13 @@ pub mod s {
         pick(en, ru, es).to_string()
     }
 
+    pub fn ask_answered() -> String {
+        let en = "The answer is ready.";
+        let ru = "Ответ готов.";
+        let es = "La respuesta está lista.";
+        pick(en, ru, es).to_string()
+    }
+
     pub fn ask_error_blank() -> String {
         let en = "Type a question first.";
         let ru = "Сначала введите вопрос.";
@@ -2709,9 +2744,9 @@ pub mod s {
     }
 
     pub fn summary_auto_unsaved(a0: &str, a1: &str) -> String {
-        let en = "{1} is not saved yet, so calls still go to {0} until you click Save.";
-        let ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить».";
-        let es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar.";
+        let en = "{1} is not saved yet, so calls still go to {0} until you click Save, Save key or Check.";
+        let ru = "{1} ещё не сохранён, поэтому звонки уходят на {0}, пока вы не нажмёте «Сохранить», «Сохранить ключ» или «Проверить».";
+        let es = "{1} aún no está guardado, así que las llamadas siguen yendo a {0} hasta que hagas clic en Guardar, Guardar clave o Comprobar.";
         fill(pick(en, ru, es), &[a0, a1])
     }
 
@@ -2733,6 +2768,13 @@ pub mod s {
         let en = "None";
         let ru = "Не выбран";
         let es = "Ninguno";
+        pick(en, ru, es).to_string()
+    }
+
+    pub fn summary_engine_details() -> String {
+        let en = "Address, model and key";
+        let ru = "Адрес, модель и ключ";
+        let es = "Dirección, modelo y clave";
         pick(en, ru, es).to_string()
     }
 
@@ -3657,13 +3699,6 @@ pub mod s {
         let en = "Templates";
         let ru = "Шаблоны";
         let es = "Plantillas";
-        pick(en, ru, es).to_string()
-    }
-
-    pub fn summary_templates_built_in() -> String {
-        let en = "Built in";
-        let ru = "Встроенный";
-        let es = "Integrada";
         pick(en, ru, es).to_string()
     }
 

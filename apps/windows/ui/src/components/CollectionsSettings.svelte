@@ -156,8 +156,9 @@
     <p class="detail">{S.settingsCollectionsNone()}</p>
   {/if}
   {#each view.collections as collection (collection.id)}
-    <fieldset class="collection">
-      <legend>{collection.name}</legend>
+    <!-- One line each until it is opened: its name, what it does and Delete are inside. -->
+    <details class="collection">
+      <summary>{collection.name}</summary>
       <div class="row">
         <label class="field">
           {S.settingsCollectionsName()}
@@ -251,7 +252,7 @@
           >{S.settingsCollectionsRulesSave()}</button
         >
       </div>
-    </fieldset>
+    </details>
   {/each}
   <div class="row">
     <label class="field">
@@ -271,10 +272,12 @@
   /* Its edge shows on the card in either theme. */
   .collection {
     border: 1px solid var(--stroke-control-bottom);
-    border-radius: 8px;
-    margin: 8px 0;
-    padding: 8px 12px;
-    max-width: 560px;
+    border-radius: var(--radius-control);
+    margin: 4px 0;
+    padding: 0 12px;
+  }
+  .collection[open] {
+    padding-bottom: 8px;
   }
   .field {
     display: flex;

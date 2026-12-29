@@ -485,7 +485,7 @@ function nowLabel(note: NoteListItem, steps: readonly StepView[], progress: Prog
 }
 
 /** Note R21, R22, R24: a row's line under its title in the list and Home's Recent notes: its start, its length and
- * what it is at; a draft has no length. */
+ * what it is at, nothing for a ready note, as most are; a draft has no length. */
 export function rowMeta(
   note: NoteListItem,
   steps: readonly StepView[],
@@ -493,9 +493,13 @@ export function rowMeta(
   progress: ProgressView | null = null,
 ): string {
   const start = startText(note.startLocal, now);
-  return note.status === "draft"
-    ? S.notesMetaDraft(start, statusLabel(note.status))
-    : S.notesMetaStatus(start, lengthText(minutes(note.startMs, note.endMs)), nowLabel(note, steps, progress));
+  if (note.status === "draft") {
+    return S.notesMetaDraft(start, statusLabel(note.status));
+  }
+  const length = lengthText(minutes(note.startMs, note.endMs));
+  return note.status === "ready"
+    ? S.notesMeta(start, length)
+    : S.notesMetaStatus(start, length, nowLabel(note, steps, progress));
 }
 
 /** Recording R46: the sidebar's button while a recording runs, its note and "Recording 12:04" or "Paused 12:04", on

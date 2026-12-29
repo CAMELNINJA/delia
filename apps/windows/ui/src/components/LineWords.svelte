@@ -7,6 +7,7 @@
   import { onDestroy, tick, type Snippet } from "svelte";
   import { lineTextToSave, openEdit, saveEdit, startsFrom } from "../lib/edits.ts";
   import { pieces, type Range } from "../lib/find.ts";
+  import { clock } from "../lib/notes.ts";
   import { S } from "../lib/strings.ts";
 
   let {
@@ -111,7 +112,7 @@
         bind:this={pencil}
         type="button"
         class="edit"
-        aria-label={S.noteLineEdit()}
+        aria-label={`${S.noteLineEdit()}, ${clock(line.startMs)}`}
         title={S.noteLineEdit()}
         onclick={() => begin()}><span aria-hidden="true">{"\uE70F"}</span></button
       >{/if}</span

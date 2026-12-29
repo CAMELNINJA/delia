@@ -38,40 +38,44 @@
   }
 </script>
 
-<p class="version">{S.appName()} {version}</p>
-{#if view?.available}
-  {@const phase = view.phase}
-  <div class="updates">
-    <p role="status">{phaseText(phase)}</p>
-    <div class="row">
-      {#if phase.kind === "ready"}
-        <button type="button" class="primary" onclick={restart}>{S.updateRestart()}</button>
-      {/if}
-      <button
-        type="button"
-        aria-disabled={checking(phase)}
-        onclick={() => !checking(phase) && void invoke("update_check")}>{S.updateCheck()}</button
-      >
-      <label>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={auto === true}
-          disabled={auto === null}
-          onchange={(event) => {
-            error = null;
-            void saved.change(event.currentTarget.checked);
-          }}
-        />
-        {S.updateAuto()}
-      </label>
-    </div>
+<div class="card">
+  <div class="setting">
+    <span class="version">{S.appName()} {version}</span>
+    {#if view?.available}
+      {@const phase = view.phase}
+      <span class="row">
+        <button
+          type="button"
+          aria-disabled={checking(phase)}
+          onclick={() => !checking(phase) && void invoke("update_check")}>{S.updateCheck()}</button
+        >
+        {#if phase.kind === "ready"}
+          <button type="button" class="primary" onclick={restart}>{S.updateRestart()}</button>
+        {/if}
+      </span>
+    {/if}
+  </div>
+  {#if view?.available}
+    <p class="detail" role="status">{phaseText(view.phase)}</p>
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={auto === true}
+        disabled={auto === null}
+        onchange={(event) => {
+          error = null;
+          void saved.change(event.currentTarget.checked);
+        }}
+      />
+      {S.updateAuto()}
+    </label>
     {#if error !== null}
       <p class="error" role="alert">{error}</p>
     {/if}
-  </div>
-{/if}
-<details class="news" open={unseen}>
+  {/if}
+</div>
+<details class="card" open={unseen}>
   <summary>{S.updateNews()}</summary>
   {#each CHANGES as changes (changes.version)}
     <p class="when">{S.appName()} {changes.version}</p>
@@ -85,39 +89,24 @@
 
 <style>
   .version {
-    margin: 0 0 16px;
-    color: var(--delia-muted);
+    font-weight: 600;
     user-select: text;
   }
-  .updates {
-    margin: -8px 0 16px;
-  }
-  .updates p {
-    margin: 0 0 8px;
-  }
   /* Kept in the accessibility tree while empty, so what it says next is announced. */
-  .updates p:empty {
+  p:empty {
     margin: 0;
   }
-  .news {
-    margin: -8px 0 16px;
-  }
-  .news summary {
-    width: fit-content;
-    cursor: pointer;
-  }
-  .news .when {
+  .when {
     margin: 12px 0 4px;
     font-weight: 600;
   }
-  .news ul {
+  ul {
     margin: 0;
     padding-left: 20px;
   }
   .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 16px;
+    gap: 8px;
   }
 </style>

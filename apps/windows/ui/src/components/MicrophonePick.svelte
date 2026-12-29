@@ -1,12 +1,15 @@
 <script lang="ts">
   // Recording R41: the microphone the recorder takes, Automatic or one Windows lists, saved at once; a recording takes
   // it at its next check, a paused one at Resume. The list is read when the picker shows and again as it gets the
-  // focus, so a microphone plugged in since is there; nothing watches it meanwhile.
+  // focus, so a microphone plugged in since is there; nothing watches it meanwhile. In Settings (`setting`) it is a row
+  // with its name; beside Record its icon names it.
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { S } from "../lib/strings.ts";
   import { choiceOf, microphoneOptions, type MicrophoneView } from "../lib/microphone.ts";
   import { latestRead } from "../lib/summary.ts";
+
+  let { setting = false }: { setting?: boolean } = $props();
 
   let view = $state<MicrophoneView | null>(null);
   let error = $state<string | null>(null);
@@ -51,9 +54,14 @@
 </script>
 
 {#if view !== null}
-  <label class="microphone">
-    <span>{S.recordSourceMicrophone()}</span>
+  <label class={setting ? "setting" : "microphone"} title={setting ? undefined : S.recordSourceMicrophone()}>
+    {#if setting}
+      {S.recordSourceMicrophone()}
+    {:else}
+      <span class="icon" aria-hidden="true">{"\uE720"}</span>
+    {/if}
     <select
+      aria-label={S.recordSourceMicrophone()}
       value={view.chosen?.uid ?? ""}
       aria-disabled={busy}
       onfocus={() => void load()}
@@ -72,12 +80,27 @@
 <style>
   .microphone {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    gap: 4px;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    color: var(--delia-muted);
   }
   /* A long device name never pushes the page wider than the window. */
   select {
     max-width: 100%;
+    text-overflow: ellipsis;
+  }
+  /* A quiet control beside Record: no edge until the pointer is on it. */
+  .microphone select {
+    field-sizing: content;
+    min-width: 0;
+    max-width: min(22rem, 40vw);
+    padding-left: 6px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .microphone select:hover {
+    background: var(--fill-subtle-hover);
   }
 </style>

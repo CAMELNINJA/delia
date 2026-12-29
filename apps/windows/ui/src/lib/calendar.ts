@@ -212,6 +212,22 @@ export function stepMonth(month: string, by: number): string {
   return startLocalOf(new Date(year, at - 1 + by, 1).getTime()).slice(0, 7);
 }
 
+/** R16: the day a key goes to from `day` in the month: Left and Right the day before and after, Up and Down the same day
+ * of the week before and after, Page Up and Page Down of the month before and after, or its last day; null for any other
+ * key. */
+export function dayAfterKey(day: string, key: string): string | null {
+  const [year, at, date] = day.split("-").map(Number);
+  const by = new Map([["ArrowLeft", -1], ["ArrowRight", 1], ["ArrowUp", -7], ["ArrowDown", 7]]).get(key);
+  if (by !== undefined) {
+    return startLocalOf(new Date(year, at - 1, date + by).getTime()).slice(0, 10);
+  }
+  const months = new Map([["PageUp", -1], ["PageDown", 1]]).get(key);
+  if (months === undefined) {
+    return null;
+  }
+  return monthDays(stepMonth(day.slice(0, 7), months), 1).days.slice(0, date).at(-1) ?? null;
+}
+
 /** R16: the day a week starts on in the region of `lang`, 1 for Monday to 7 for Sunday. */
 export function weekStart(lang: string): number {
   // TypeScript's own types do not have it yet; older engines give it as a property, or not at all.

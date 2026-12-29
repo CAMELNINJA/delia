@@ -90,11 +90,7 @@
     margin: 16px 0;
   }
   /* A part of the note, as its other parts are: its heading in Body Strong. */
-  summary {
-    cursor: pointer;
-  }
   summary h3 {
-    display: inline;
     margin: 0;
   }
   ul {

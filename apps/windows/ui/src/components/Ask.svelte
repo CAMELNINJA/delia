@@ -17,6 +17,7 @@
   import { myNotes } from "./MyNotes.svelte";
   import { peopleQueue } from "./People.svelte";
   import { editsSaved } from "../lib/edits.ts";
+  import { openSettingsAt } from "../pages/Settings.svelte";
 
   let {
     only,
@@ -48,7 +49,8 @@
   // The question the plan was read for: a click sends only a plan read for the question shown.
   let plannedFor = $state<string | null>(null);
   let asking = $state(false);
-  let answer = $state<AskAnswer | null>(null);
+  // With the question it answers, as the box may hold another by now.
+  let answer = $state<(AskAnswer & { question: string }) | null>(null);
   // Why the plan cannot be read, and why the last question failed: kept apart, so a plan read again never hides a
   // failed question.
   let planError = $state<string | null>(null);
@@ -72,6 +74,7 @@
         return;
       }
       const [engines, download] = got;
+      engineRead = true;
       const engine = engines.engines.find((e) => e.id === engines.chosen);
       endpoint = engine?.endpoint ?? null;
       host = hostOf(endpoint);
@@ -79,6 +82,7 @@
       line = whereLine(engine, download);
       if (line === "progress" || line === "missing" || line === "choose") {
         plan = null;
+        planError = null;
         return;
       }
       const asked = question;
@@ -101,7 +105,12 @@
 
   // Search R3: the sidebar's Ask about this fills the question in and puts the focus on it once the box shows; nothing
   // is sent until Ask is clicked.
+  // While the engine cannot answer, what it needs, or why it cannot be read, shows instead of the box and takes the
+  // focus.
   let box = $state<HTMLTextAreaElement>();
+  let needs = $state<HTMLElement>();
+  let failed = $state<HTMLElement>();
+  let engineRead = $state(false);
   let focusing = $state(false);
   $effect(() => {
     if (fill) {
@@ -111,8 +120,9 @@
     }
   });
   $effect(() => {
-    if (focusing && box) {
-      box.focus();
+    const to = box ?? needs ?? failed;
+    if (focusing && to) {
+      to.focus();
       focusing = false;
     }
   });
@@ -170,7 +180,7 @@
         }
       }
       // The answer before stays until this one comes: it is saved nowhere, and this one may fail.
-      answer = await invoke<AskAnswer>("ask_send", asked);
+      answer = { ...(await invoke<AskAnswer>("ask_send", asked)), question: asked.question.trim() };
       copied = false;
     } catch (e) {
       sendError = String(e);
@@ -238,62 +248,79 @@
   });
 </script>
 
+{#if !only || (line !== "progress" && line !== "missing" && line !== "choose" && host !== null)}
+<!-- In a note only once an engine can answer: the summary's area above says what it needs, or why it cannot be read
+     (R6). -->
 <section class="ask" aria-label={only ? S.askCallHeading() : S.askHeading()}>
   <svelte:element this={only ? "h3" : "h2"} class="heading">{only ? S.askCallHeading() : S.askHeading()}</svelte:element>
-  {#if line === "progress" && local !== null}
-    <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
-  {:else if line === "missing"}
-    <SummaryLocal compact />
-  {:else if line === "choose" || host === null}
-    <p class="detail">{S.askChooseEngine()}</p>
+  {#if !engineRead}
+    <!-- Nothing is known yet; a read that failed says why below. -->
+  {:else if line === "progress" || line === "missing" || line === "choose" || host === null}
+    <div class="needs" tabindex="-1" bind:this={needs}>
+      {#if line === "progress" && local !== null}
+        <p class="detail" role="status">{S.summaryLocalPreparing(String(local.percent))}</p>
+      {:else if line === "missing"}
+        <SummaryLocal compact />
+      {:else}
+        <span class="detail">{S.askChooseEngine()}</span>
+        <button type="button" onclick={() => openSettingsAt("settings-summaries")}>{S.summaryOpenSettings()}</button>
+      {/if}
+    </div>
   {:else}
-    <textarea
-      bind:this={box}
-      bind:value={question}
-      oninput={typed}
-      placeholder={only ? S.askCallPlaceholder() : S.askPlaceholder()}
-      aria-label={only ? S.askCallPlaceholder() : S.askPlaceholder()}
-      rows="2"
-      readonly={asking}
-    ></textarea>
     <div class="row">
+      <textarea
+        bind:this={box}
+        bind:value={question}
+        oninput={typed}
+        placeholder={only ? S.askCallPlaceholder() : S.askPlaceholder()}
+        aria-label={only ? S.askCallPlaceholder() : S.askPlaceholder()}
+        rows="1"
+        readonly={asking}
+      ></textarea>
       <button type="button" class="primary" onclick={send} aria-disabled={asking || blank || planning || plan === null || plan.taken === 0}>
         {S.askButton()}
       </button>
-      {#if asking}
-        <span class="detail" role="status">{S.askAsking()}</span>
-      {:else if planning && !only}
-        <span class="detail" role="status">{S.askPlanning()}</span>
-      {/if}
     </div>
-    {#if plan !== null}
-      {#if plan.taken === 0}
-        <!-- `left` counts a call that does not fit; with none left out, there is nothing to ask about. -->
-        <p class="detail">
-          {plan.left > 0 ? (only ? S.askCallTooLong() : S.askTooLongCall()) : only ? S.askCallNone() : S.askNone()}
-        </p>
-      {:else}
-        <p class="detail">
-          {only
-            ? sendsLine(line === "here" ? "here" : "host", host, { kind: "askCall" })
-            : sendsLine(line === "here" ? "here" : "host", host, { kind: "ask", calls: plan.taken })}
-        </p>
-        {#if !only}
-          <!-- R3: the calls the click would carry, one to a line. -->
-          <ul class="calls">
-            {#each plan.calls as call, i (i)}
-              <li><span class="call-title">{call.title}</span> · {startText(call.start, new Date())}</li>
-            {/each}
-          </ul>
+    {#if asking}
+      <p class="detail">{S.askAsking()}</p>
+    {:else if planning && !only}
+      <p class="detail" role="status">{S.askPlanning()}</p>
+    {/if}
+    <!-- The start and the end are said, never the whole answer. -->
+    <span class="unseen" role="status">{asking ? S.askAsking() : answer !== null && sendError === null ? S.askAnswered() : ""}</span>
+    <!-- R3: once there is a question, as only then a click sends; with no call to ask about, at once. -->
+    {#if plan !== null && (plan.taken === 0 || !blank)}
+      <!-- The calls of the question before, muted until those of this one are found. -->
+      <div class="plan" class:stale={planning && !only}>
+        {#if plan.taken === 0}
+          <!-- `left` counts a call that does not fit; with none left out, there is nothing to ask about. -->
+          <p class="detail">
+            {plan.left > 0 ? (only ? S.askCallTooLong() : S.askTooLongCall()) : only ? S.askCallNone() : S.askNone()}
+          </p>
+        {:else}
+          <p class="detail">
+            {only
+              ? sendsLine(line === "here" ? "here" : "host", host, { kind: "askCall" })
+              : sendsLine(line === "here" ? "here" : "host", host, { kind: "ask", calls: plan.taken })}
+          </p>
+          {#if !only}
+            <!-- R3: the calls the click would carry, one to a line. -->
+            <ul class="calls">
+              {#each plan.calls as call, i (i)}
+                <li><span class="call-title">{call.title}</span> · {startText(call.start, new Date())}</li>
+              {/each}
+            </ul>
+          {/if}
+          {#if plan.left > 0 && !only}
+            <p class="detail">{S.askLeft(String(plan.left))}</p>
+          {/if}
         {/if}
-        {#if plan.left > 0 && !only}
-          <p class="detail">{S.askLeft(String(plan.left))}</p>
-        {/if}
-      {/if}
+      </div>
     {/if}
   {/if}
   {#if answer !== null}
     <div class="answer">
+      <p class="asked">{answer.question}</p>
       <Markdown text={answer.text} {ontime} {sources} under={only ? 3 : 2} />
       {#if !only && !cited}
         <p class="detail">{S.askFrom(named(answer.calls))}</p>
@@ -302,12 +329,13 @@
     </div>
   {/if}
   {#if planError}
-    <p class="error" role="alert">{planError}</p>
+    <p class="error" role="alert" tabindex="-1" bind:this={failed}>{planError}</p>
   {/if}
   {#if sendError}
     <p class="error" role="alert">{sendError}</p>
   {/if}
 </section>
+{/if}
 
 <style>
   .ask {
@@ -316,14 +344,20 @@
   .heading {
     margin: 0 0 8px;
   }
-  textarea {
-    width: 100%;
-  }
+  /* One line beside Ask, growing with what is typed. */
   .row {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     gap: 8px;
-    margin: 8px 0;
+    margin: 0 0 8px;
+  }
+  textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-height);
+    max-height: 40vh;
+    field-sizing: content;
+    resize: none;
   }
   .answer {
     margin: 12px 0;
@@ -331,13 +365,23 @@
     border-radius: 8px;
     background: var(--delia-surface);
   }
+  .asked {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .needs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
   .calls {
     margin: 4px 0 0;
     padding-left: 20px;
     color: var(--delia-muted);
     font-size: 13px;
   }
-  .call-title {
+  .plan:not(.stale) .call-title {
     color: var(--delia-text);
   }
   .detail {

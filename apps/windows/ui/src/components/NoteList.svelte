@@ -121,6 +121,18 @@
   const picked = $derived(listed.filter((n) => chosen.includes(n.id)));
   const pickedIds = $derived(new Set(picked.map((n) => n.id)));
   const count = $derived(S.notesSelectionCount(String(picked.length)));
+  // The list is one Tab stop, as a Windows list is: the row the focus was on last, else the note shown, else the first.
+  let focusedRow = $state<string | null>(null);
+  $effect(() => {
+    void selected;
+    // A row with the focus keeps the stop, as when the note picked shows once the focus has moved on.
+    if (!untrack(() => listBox)?.contains(document.activeElement)) {
+      focusedRow = null;
+    }
+  });
+  const tabStop = $derived(
+    [focusedRow, selected].find((id) => id != null && listed.some((n) => n.id === id)) ?? listed[0]?.id,
+  );
   let listBox = $state<HTMLElement | null>(null);
   let selectionBar = $state<HTMLElement | null>(null);
 
@@ -164,8 +176,8 @@
     }
   }
 
-  // R7: Delete deletes, Ctrl+Space chooses the row or takes it out, Ctrl+A chooses every row, Shift+Up and Shift+Down
-  // choose up to the row above or below and move there.
+  // R7: Delete deletes, Ctrl+Space chooses the row or takes it out, Ctrl+A chooses every row; Up, Down, Home and End move
+  // to a row, and with Shift choose up to it.
   function rowKey(event: KeyboardEvent, note: NoteListItem) {
     const { key, ctrlKey, shiftKey, altKey, metaKey } = event;
     if (altKey || metaKey) {
@@ -188,13 +200,16 @@
       event.preventDefault();
       chosen = listed.map((n) => n.id);
       choosing = true;
-    } else if ((key === "ArrowUp" || key === "ArrowDown") && shiftKey && !ctrlKey) {
+    } else if (["ArrowUp", "ArrowDown", "Home", "End"].includes(key) && !ctrlKey) {
       event.preventDefault();
-      const to = listed[listed.findIndex((n) => n.id === note.id) + (key === "ArrowUp" ? -1 : 1)];
+      const at = listed.findIndex((n) => n.id === note.id);
+      const to = listed.at(key === "Home" ? 0 : key === "End" ? -1 : key === "ArrowUp" ? Math.max(at - 1, 0) : at + 1);
       if (to !== undefined) {
-        anchor = start([anchor, selected, note.id]);
-        chosen = rowsBetween(listed, [anchor], to.id);
-        choosing = true;
+        if (shiftKey) {
+          anchor = start([anchor, selected, note.id]);
+          chosen = rowsBetween(listed, [anchor], to.id);
+          choosing = true;
+        }
         focusRow(to.id);
       }
     }
@@ -312,6 +327,8 @@
           class="note"
           class:chosen={isChosen}
           data-note-id={note.id}
+          tabindex={note.id === tabStop ? 0 : -1}
+          onfocus={() => (focusedRow = note.id)}
           aria-current={selected === note.id ? "true" : undefined}
           onclick={(event) => clicked(event, note.id)}
           onkeydown={(event) => rowKey(event, note)}
@@ -667,6 +684,9 @@
       forced-color-adjust: none;
       background: Highlight;
       color: HighlightText;
+    }
+    .note[aria-current="true"]::before {
+      background: currentColor;
     }
     .note[aria-current="true"] .meta,
     .note[aria-current="true"] .people,

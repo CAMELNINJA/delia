@@ -29,7 +29,10 @@
             <span class="state" {...progressbar(stepName(step.id), percent, 100, text)}>{text}</span>
           {/if}
           {#each actions(step, micDenied) as action (action)}
-            <button onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button>
+            <button
+              aria-label={`${actionLabel(action)}: ${stepName(step.id)}`}
+              onclick={() => onAction(action, step.id)}>{actionLabel(action)}</button
+            >
           {/each}
         </div>
         {#if step.reason}

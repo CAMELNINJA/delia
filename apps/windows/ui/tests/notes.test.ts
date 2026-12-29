@@ -552,7 +552,8 @@ test("a row's line says the start, the length and the status as the list says th
   const now = new Date(2025, 5, 15);
   const start = startText("2025-11-02 09:05", now);
   const step = (state: StepView["state"]): StepView => ({ id: "model-parakeet", state, reason: null, needsUser: false, progress: null });
-  assert.equal(rowMeta(listItem("1", "ready"), [], now), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusReady()));
+  // A ready note, as most are, says only when and how long.
+  assert.equal(rowMeta(listItem("1", "ready"), [], now), S.notesMeta(start, S.notesLengthHours("1", "3")));
   assert.equal(rowMeta(listItem("2", "draft"), [], now), S.notesMetaDraft(start, S.notesStatusDraft()));
   assert.equal(rowMeta(listItem("3", "failed"), [], now), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusFailed()));
   // A note waiting for its engine says what it waits for, from that engine's step.
@@ -636,7 +637,7 @@ test("a row of a note being transcribed says its stage, never its time, and a wa
   // The line is the same at every chunk of one stage.
   assert.equal(rowMeta(running, [], now, report("1", "system", 1_000)), rowMeta(running, [], now, report("1", "system", 59_000)));
   assert.equal(rowMeta(running, [], now, report("2", "system")), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusProcessing()));
-  assert.equal(rowMeta(listItem("1", "ready"), [], now, report("1", "saving")), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesStatusReady()));
+  assert.equal(rowMeta(listItem("1", "ready"), [], now, report("1", "saving")), S.notesMeta(start, S.notesLengthHours("1", "3")));
   const waits = listItem("1", "processing", "model-parakeet");
   const step: StepView = { id: "model-parakeet", state: "running", reason: null, needsUser: false, progress: null };
   assert.equal(rowMeta(waits, [step], now, report("1", "microphone")), S.notesMetaStatus(start, S.notesLengthHours("1", "3"), S.notesWaitingModel()));

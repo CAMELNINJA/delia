@@ -62,6 +62,7 @@
     list,
     listLoaded,
     detail,
+    picked,
     audioKept,
     audioLeft,
     stopped,
@@ -78,6 +79,8 @@
     list: { notes: NoteListItem[]; unreadable: number };
     listLoaded: boolean;
     detail: NoteFile | null;
+    /** The note picked last, which `detail` becomes once it is read. */
+    picked: string | null;
     audioKept: boolean;
     audioLeft: boolean;
     stopped: string | null;
@@ -286,7 +289,7 @@
 
   // Shortcuts R7: Ctrl+E is Export, for the ready note shown only.
   function onKey(event: KeyboardEvent) {
-    if (windowCommand(event) === "export" && !listOnly && detail !== null && canExport(detail)) {
+    if (windowCommand(event) === "export" && !listOnly && detail !== null && detail.id === picked && canExport(detail)) {
       exportNote(detail.id);
     }
   }
@@ -316,7 +319,9 @@
         showOnOpen({ note: next, ms: null });
       }
     } else {
-      // The last note a search or filter matched: its row takes the focus with it, so Clear filters takes it, if shown.
+      // The last note a search or filter matched: its row takes the focus with it, so Clear filters takes it, if shown;
+      // a narrow window goes back to the list, which has it.
+      toList();
       void tick().then(() => {
         if (document.activeElement === document.body) {
           document.querySelector<HTMLElement>("main button.clear")?.focus();
@@ -328,6 +333,8 @@
   // Note R7: no note at all shows the mascot, one line and Record, which is the toolbar's Record. Once it records, the
   // new note replaces it, and the focus goes to the toolbar's Record, now Stop.
   const empty = $derived(emptyNotes(list.notes.length, listed.length, searched, listLoaded));
+  // A narrow window's note alone: the toolbar has All notes in place of what is for the list.
+  const noteOnly = $derived(narrow.current && pane === "note" && empty !== "first");
   let toolbar = $state<HTMLElement>();
   let recordControl = $state<ReturnType<typeof RecordControl>>();
   async function recordFirst() {
@@ -356,16 +363,24 @@
 
 <svelte:window onkeydown={onKey} />
 
-<h1>{S.pageNotes()}</h1>
+<h1 class:unseen={noteOnly}>{S.pageNotes()}</h1>
 <SetupSummary {steps} />
 <!-- One row: Record, which is the recording card while a call records, Import, and the search with Filters; it wraps in
-     a narrow window. -->
-<div class="toolbar" bind:this={toolbar}>
-  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(listOnly ? null : detail)} compact busy={acting} bind:pending={recordPending} bind:error />
-  <button type="button" onclick={newNote} title={WINDOW.newNote.text} aria-keyshortcuts={WINDOW.newNote.aria}>
-    {S.noteNew()}
-  </button>
-  <Import />
+     a narrow window. A narrow window's note has All notes there instead of what is for the list. -->
+<div class="toolbar" class:note={noteOnly} bind:this={toolbar}>
+  {#if noteOnly}
+    <button type="button" class="back subtle" onclick={allNotes}>
+      <span class="icon" aria-hidden="true">{"\uE72B"}</span>{S.notesAll()}
+    </button>
+  {/if}
+  <RecordControl bind:this={recordControl} {status} {micDenied} into={recordInto(listOnly || detail?.id !== picked ? null : detail)} compact busy={acting} bind:pending={recordPending} bind:error />
+  <!-- Import's own lines stay when its button goes, so an import still says how it ends. -->
+  <div class="make">
+    <button type="button" onclick={newNote} title={WINDOW.newNote.text} aria-keyshortcuts={WINDOW.newNote.aria}>
+      {S.noteNew()}
+    </button>
+    <Import />
+  </div>
   <div class="search" onfocusin={toList} oninput={toList}>
     <NoteSearch bind:this={noteSearch} {list} {saved} {collections} bind:collection bind:listed bind:searched bind:error />
   </div>
@@ -410,15 +425,9 @@
     </div>
 
     <section class="detail" class:gone={narrow.current && pane === "list"} bind:this={detailSection}>
-      {#if narrow.current}
-        <button type="button" class="back" onclick={allNotes}>
-          <span class="icon" aria-hidden="true">{"\uE72B"}</span>{S.notesAll()}
-        </button>
-      {/if}
       <NoteDetail
         bind:this={noteDetail}
         {detail}
-        {status}
         {progress}
         {audioKept}
         {audioLeft}
@@ -462,8 +471,13 @@
   }
   /* The list's place in the row, its own width kept, and the search's in the toolbar. */
   .pane,
+  .make,
   .search {
     display: contents;
+  }
+  .toolbar.note .search,
+  .toolbar.note .make > :global(button) {
+    display: none;
   }
   /* The note takes what the list leaves. */
   .detail {
@@ -474,12 +488,12 @@
   .gone {
     display: none;
   }
-  /* All notes, above the note in a narrow window. */
+  /* All notes, above the note in a narrow window, its icon where the note's text starts. */
   .back {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 12px;
+    margin: 0 auto 0 -12px;
   }
   /* No note yet: the mascot, the line and Record, centred in the page under the toolbar. */
   .first {

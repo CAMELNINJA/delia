@@ -87,7 +87,7 @@
 </script>
 
 <!-- A draft has no transcript yet: it shows My notes with no tabs (note R23). -->
-<div class="tabs" role="tablist" hidden={tabs.length < 2}>
+<div class="selector tabs" role="tablist" hidden={tabs.length < 2}>
   {#each tabs as t (t)}
     <button
       type="button"
@@ -122,12 +122,7 @@
 {/if}
 
 <style>
-  /* Windows' selector bar: the tabs as text, the selected one in the text colour with a 16 by 3 px coral indicator
-     under it, as the navigation pane's current page has one beside it. */
   .tabs {
-    position: relative;
-    display: flex;
-    gap: 4px;
     margin: 12px 0 4px;
     border-bottom: 1px solid var(--stroke-divider);
   }
@@ -135,51 +130,12 @@
   .tabs[hidden] {
     display: none;
   }
-  [role="tab"] {
-    padding: 5px 12px 9px;
-    border: none;
-    background: transparent;
-    color: var(--delia-muted);
-    font-weight: 600;
-  }
   /* The first tab's text where the note's text starts, as the title's is. */
   [role="tab"]:first-child {
     margin-left: -12px;
   }
-  [role="tab"]:hover {
-    background: var(--fill-subtle-hover);
-    color: var(--delia-text);
-  }
-  [role="tab"]:active {
-    background: var(--fill-subtle-pressed);
-    color: var(--delia-muted);
-  }
-  [role="tab"][aria-selected="true"] {
-    anchor-name: --selected-tab;
-    color: var(--delia-text);
-  }
-  /* One indicator for the bar, under the selected tab, which slides to the tab selected next and takes no click. */
-  .tabs::after {
-    content: "";
-    position: absolute;
-    position-anchor: --selected-tab;
-    left: anchor(center);
-    bottom: 1px;
-    width: 16px;
-    height: 3px;
-    border-radius: 2px;
-    background: var(--delia-coral);
-    translate: -50% 0;
-    pointer-events: none;
-    transition: left var(--motion-slow) var(--motion-ease);
-  }
   /* A panel shown fades in. */
   [role="tabpanel"] {
     animation: fade-in var(--motion-normal) var(--motion-ease);
-  }
-  @media (forced-colors: active) {
-    .tabs::after {
-      background: Highlight;
-    }
   }
 </style>

@@ -25,7 +25,9 @@
   import { onMount, untrack } from "svelte";
   import { S } from "../lib/strings.ts";
 
-  let { id, saved, focus = false }: { id: string; saved: string; focus?: boolean } = $props();
+  // `named`: with no tab above to name it, as in a draft, its name shows.
+  let { id, saved, focus = false, named = false }: { id: string; saved: string; focus?: boolean; named?: boolean } =
+    $props();
 
   // Taken once: the note's later changes come from the recorder and the runner, which never change My notes (R11).
   const initial = untrack(() => myNotes.text(id, saved));
@@ -46,7 +48,7 @@
 </script>
 
 <label class="my-notes">
-  <span class="label">{S.notesMyNotes()}</span>
+  <span class="label" class:unseen={!named}>{S.notesMyNotes()}</span>
   <textarea
     bind:this={editor}
     value={initial}
@@ -69,6 +71,8 @@
     font-weight: 600;
   }
   textarea {
-    min-height: 8em;
+    /* The page's one thing to do here: room to write, growing with the text. */
+    min-height: max(8em, 40vh);
+    field-sizing: content;
   }
 </style>

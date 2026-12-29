@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  dayAfterKey,
   noMeetings,
   earlierCalls,
   ownCalls,
@@ -239,6 +240,17 @@ test("the calendar view's month, its own whole local days, and the months beside
     assert.deepEqual([lead, days.length], [c.lead, c.days], c.name);
     assert.deepEqual([days[0], days.at(-1)], [`${c.month}-01`, `${c.month}-${c.days}`], c.name);
   }
+});
+
+// spec: calendar R16
+test("the keys of the month's days go to the days around, over the month's edges", () => {
+  assert.equal(dayAfterKey("2026-12-29", "ArrowLeft"), "2026-12-28");
+  assert.equal(dayAfterKey("2026-12-31", "ArrowRight"), "2027-01-01");
+  assert.equal(dayAfterKey("2026-03-03", "ArrowUp"), "2026-02-24");
+  assert.equal(dayAfterKey("2026-12-29", "ArrowDown"), "2027-01-05");
+  assert.equal(dayAfterKey("2027-01-31", "PageDown"), "2027-02-28", "a shorter month's last day");
+  assert.equal(dayAfterKey("2027-01-31", "PageUp"), "2026-12-31");
+  assert.equal(dayAfterKey("2026-12-29", "Enter"), null);
 });
 
 // spec: calendar R16
