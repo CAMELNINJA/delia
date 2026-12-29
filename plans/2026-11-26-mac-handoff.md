@@ -81,6 +81,7 @@ Current state, one line per pull request, newest first. A line is removed once t
 
 | Pull request | What it changed in shared files | What the Mac does |
 |---|---|---|
+| (this pull request) | The Windows window's layout, as [Windows](../docs/platforms/windows.md#the-main-window) and the specs' Windows lines say; strings `notes.only-fillers`, `ask.answered` and three `changes.*`, Windows only; `summary.engine.details` in place of `summary.templates.built-in`; `summary.auto.unsaved` reworded, Windows only. | Nothing has to follow. Worth taking: the answer shown under its question (ask R3), a transcript of only filler words saying so (fillers R2), and the calls named only once a question is typed. |
 | #329 | Updates R6 (Windows, Linux): What's new in Settings, offered at the sidebar's foot after an update; strings `changes.*`, `update.news` and `update.news-in`, Windows only. | Show the same, with the Mac's own versions and lines. |
 | #328 | `LICENSE-ASSETS.md`: Delia's name, character, icons and pictures are not under the code's MIT license; `NOTICE.md`, which the Mac app ships, names it. | Ship `LICENSE-ASSETS.md` beside `NOTICE.md` in the app's resources. |
 | #327 | Nothing shared: the Windows installer says that recordings, notes and settings stay, and its uninstaller's box names what it deletes ([Build](../docs/operations/build.md#the-installer)). | Nothing. |
